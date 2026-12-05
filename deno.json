@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "lib": ["deno.window", "dom", "dom.iterable"],
+    "strict": true
+  },
+  "tasks": {
+    "check": "deno check src/web/main.ts src/sim/run_sim.ts src/server/dev_server.ts tests/*.ts",
+    "build": "deno bundle --platform=browser -o public/app.js src/web/main.ts",
+    "test": "deno test --allow-read",
+    "sim": "deno run src/sim/run_sim.ts",
+    "dev": "deno run --allow-net --allow-read --allow-env src/server/dev_server.ts"
+  }
+}

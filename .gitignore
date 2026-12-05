@@ -1,0 +1,32 @@
+# OS & Editor metadata
+.DS_Store
+._*
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*~
+
+# Local backup archives & private/dev .osz beatmap packs
+*.zip
+*.osz
+catalog_dev/
+songs_dev/
+
+# Environment, secrets & future local databases
+.env
+.env.*
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+
+# Logs, coverage & temporary files
+*.log
+coverage/
+tmp/
+
+# Note: public/app.js is intentionally kept tracked for now so a fresh clone
+# can immediately run `deno task dev` without a separate build step.
+# Once CI/CD deployment is configured in Stage 1, it may optionally be moved to build-only artifacts.

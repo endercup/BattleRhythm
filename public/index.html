@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BattleRhythm — 4K Mania × Junk Battle</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- LOBBY / SONG SELECT -->
+    <section id="lobby-screen" class="screen">
+      <header class="hero">
+        <div class="brand">
+          <div class="brand-badges">
+            <span class="brand-tag" data-i18n="brand_tag">4K MANIA × JUNK BATTLE</span>
+            <span class="version-pill">v0.1.6.1</span>
+          </div>
+          <h1>BattleRhythm</h1>
+          <p data-i18n="hero_subtitle">Play the chart. Charge AP with rhythmic Perfects. Cancel incoming garbage or unleash musical Junk spikes onto your rival's highway.</p>
+        </div>
+        <div class="hero-right">
+          <div class="lang-switcher" role="group" aria-label="Language">
+            <button type="button" class="lang-btn" data-lang="en">EN</button>
+            <button type="button" class="lang-btn" data-lang="zh-TW">繁中</button>
+            <button type="button" class="lang-btn" data-lang="zh-CN">简中</button>
+          </div>
+          <div class="controls-legend">
+            <div><kbd>D</kbd> <kbd>F</kbd> <kbd>J</kbd> <kbd>K</kbd> <span data-i18n="legend_lanes">4K Lanes</span></div>
+            <div><kbd>SPACE</kbd> <span data-i18n="legend_fire">Cancel / Send Junk Burst</span></div>
+            <div><kbd>F2</kbd> <span data-i18n="legend_debug">Debug & Balance Sandbox</span></div>
+          </div>
+        </div>
+      </header>
+
+      <div class="lobby-grid">
+        <div class="panel">
+          <h2 data-i18n="lobby_song_heading">1. Select Your Song</h2>
+          <div id="osz-dropzone" class="osz-dropzone" tabindex="0">
+            <input type="file" id="osz-file-input" accept=".osz,.zip" multiple hidden />
+            <div class="osz-drop-main">
+              <strong data-i18n="osz_drop_title">Import osu! 4K Mania Beatmap (.osz)</strong>
+              <span data-i18n="osz_drop_hint">Drag & drop .osz files here, or click to browse</span>
+            </div>
+            <button type="button" id="osz-browse-btn" class="osz-browse-btn" data-i18n="osz_browse_btn">Choose .osz File</button>
+          </div>
+          <div id="osz-status" class="osz-status hidden"></div>
+          <div id="song-list" class="song-list"></div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="opt-force-song" />
+            <span data-i18n="lobby_lock_song">Lock my pick (disable 50/50 Song Roulette with opponent)</span>
+          </label>
+          <div id="roulette-banner" class="roulette-banner" data-i18n="lobby_roulette_default">
+            In 1v1 Battle, your pick and the opponent's pick enter a 50/50 Song Roulette.
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2 data-i18n="lobby_settings_heading">2. Match & Calibration Settings</h2>
+          <div class="form-grid">
+            <label>
+              <span data-i18n="opt_bot_diff">Opponent Skill</span>
+              <select id="opt-bot-diff">
+                <option value="novice" data-i18n="bot_novice">Novice Bot</option>
+                <option value="club" selected data-i18n="bot_club">Club Bot (Recommended)</option>
+                <option value="ace" data-i18n="bot_ace">Ace Bot</option>
+                <option value="master" data-i18n="bot_master">Master Bot</option>
+              </select>
+            </label>
+
+            <label>
+              <span data-i18n="opt_bot_strat">Opponent Attack Strategy</span>
+              <select id="opt-bot-strat">
+                <option value="adaptive" selected data-i18n="strat_adaptive">Adaptive</option>
+                <option value="burst" data-i18n="strat_burst">Heavy Burst (11+ AP)</option>
+                <option value="dribble" data-i18n="strat_dribble">Fast Dribble (3 AP)</option>
+                <option value="defensive_counter" data-i18n="strat_defensive">Defensive Counter</option>
+              </select>
+            </label>
+
+            <label>
+              <span data-i18n="opt_scoring">Scoring Model</span>
+              <select id="opt-scoring">
+                <option value="leak_penalty" selected data-i18n="score_leak_penalty">C1: Junk Leak Penalty (Default)</option>
+                <option value="pure_pressure" data-i18n="score_pure_pressure">A: Pure Pressure (Chart Only)</option>
+                <option value="junk_bonus" data-i18n="score_junk_bonus">B: Junk Bonus (Experimental)</option>
+              </select>
+            </label>
+
+            <label>
+              <span data-i18n="opt_fire">Attack Dispatch Mode</span>
+              <select id="opt-fire">
+                <option value="manual" selected data-i18n="fire_manual">Manual (Space)</option>
+                <option value="hybrid" data-i18n="fire_hybrid">Hybrid (Auto-Cancel + Space)</option>
+                <option value="auto_phrase" data-i18n="fire_auto_phrase">Auto 4-Bar Phrase</option>
+              </select>
+            </label>
+
+            <label class="full-span">
+              <span data-i18n="opt_hit_fx">Hit Visual Effects</span>
+              <select id="opt-hit-fx">
+                <option value="enhanced" selected data-i18n="fx_enhanced">Enhanced (Sparks + Timing Bar)</option>
+                <option value="classic" data-i18n="fx_classic">Classic (Minimalist Rollback)</option>
+              </select>
+            </label>
+
+            <div class="calib-entry-box">
+              <span class="calib-entry-lbl" data-i18n="opt_scroll_panel">Scroll Speed (Approach)</span>
+              <button type="button" id="btn-open-scroll" class="calib-open-btn">
+                <span data-i18n="btn_open_scroll">Open Scroll Speed Tuning</span>
+                <small id="lobby-scroll-summary">650ms • osu! ~21.1</small>
+              </button>
+            </div>
+
+            <div class="calib-entry-box">
+              <span class="calib-entry-lbl" data-i18n="opt_calibration">Timing & Hitsound Calibration</span>
+              <button type="button" id="btn-open-calibration" class="calib-open-btn">
+                <span data-i18n="btn_open_calibration">Open Offset Calibration</span>
+                <small id="lobby-offset-summary">Input: 0ms • Hit: 0ms</small>
+              </button>
+            </div>
+          </div>
+
+          <div class="toggles-row">
+            <label class="checkbox-row">
+              <input type="checkbox" id="opt-hitsound" checked />
+              <span data-i18n="opt_hitsound">Play Hitsounds (Key Tap & Junk Chime)</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="opt-upscroll" />
+              <span data-i18n="opt_upscroll">Upscroll (notes rise bottom-to-top)</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="opt-watch" />
+              <span data-i18n="opt_watch">Watch AI vs AI Demo Match</span>
+            </label>
+          </div>
+
+          <button id="btn-start-match" class="primary-btn" type="button" data-i18n="btn_start_battle">
+            START BATTLE
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACTIVE MATCH SCREEN -->
+    <section id="match-screen" class="screen hidden">
+      <div class="match-toolbar">
+        <button id="btn-pause" type="button" data-i18n="btn_pause">Pause (Esc)</button>
+        <button id="btn-debug" type="button" data-i18n="btn_debug">Debug (F2)</button>
+        <button id="btn-hitsound" type="button">Hitsound: ON</button>
+        <button id="btn-hitfx" type="button">FX: Enhanced</button>
+        <button id="btn-mute" type="button">Music: ON</button>
+        <button id="btn-quit-match" type="button" data-i18n="btn_exit">Exit</button>
+      </div>
+      <canvas id="battle-canvas"></canvas>
+
+      <div id="pause-modal" class="modal hidden">
+        <div class="modal-card">
+          <h2 data-i18n="pause_title">Match Paused</h2>
+          <div class="lang-switcher modal-lang" role="group" aria-label="Language">
+            <button type="button" class="lang-btn" data-lang="en">EN</button>
+            <button type="button" class="lang-btn" data-lang="zh-TW">繁中</button>
+            <button type="button" class="lang-btn" data-lang="zh-CN">简中</button>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-resume" class="primary-btn" type="button" data-i18n="btn_resume">Resume</button>
+            <button id="btn-pause-scroll" type="button" data-i18n="btn_pause_scroll">Scroll Speed</button>
+            <button id="btn-pause-calibration" type="button" data-i18n="btn_pause_calibration">Delay Calibration (Offset)</button>
+            <button id="btn-restart" type="button" data-i18n="btn_restart">Restart Match</button>
+            <button id="btn-abort" type="button" data-i18n="btn_abort">Return to Lobby</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- POST-MATCH RESULTS SCREEN -->
+    <section id="results-screen" class="screen hidden">
+      <div class="results-container">
+        <div id="res-winner-banner" class="res-banner">VICTORY!</div>
+        <div id="res-winner-sub" class="res-sub"></div>
+        <div id="res-grid" class="res-grid"></div>
+        <div class="results-actions">
+          <button id="btn-watch-replay" type="button" data-i18n="btn_watch_replay">Watch Deterministic Replay</button>
+          <button id="btn-rematch" class="primary-btn" type="button" data-i18n="btn_rematch">Play Again</button>
+          <button id="btn-back-lobby" type="button" data-i18n="btn_back_lobby">Change Song / Settings</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- IN-PAGE DELAY CALIBRATION MODAL -->
+    <div id="calibration-modal" class="modal calib-modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card calib-card">
+        <div class="calib-header">
+          <div>
+            <h2 data-i18n="calib_title">Delay Calibration</h2>
+            <p class="calib-subtitle" data-i18n="calib_subtitle">Tap D / F / J / K / Space or click the lane on the 120 BPM beat to measure live latency.</p>
+          </div>
+          <button type="button" id="btn-calib-close" class="calib-close-btn" aria-label="Close">×</button>
+        </div>
+
+        <div class="calib-body">
+          <!-- Left: 1-Lane Practice Highway -->
+          <div class="calib-lane-col">
+            <canvas id="calibration-canvas"></canvas>
+            <div class="calib-lane-controls">
+              <button type="button" id="btn-calib-toggle" class="calib-action-btn" data-i18n="calib_btn_pause">Pause Beat</button>
+              <button type="button" id="btn-calib-reset" class="calib-action-btn" data-i18n="calib_btn_reset">Reset Stats</button>
+            </div>
+          </div>
+
+          <!-- Right: Live Delay Readout & Stepper Controls -->
+          <div class="calib-controls-col">
+            <div class="calib-readout-card">
+              <div class="calib-readout-top">
+                <span data-i18n="calib_instant_label">Live Tap Delay</span>
+                <span id="calib-instant-badge" class="calib-tier-badge">Tap on beat...</span>
+              </div>
+              <div id="calib-instant-delay" class="calib-instant-num">-- ms</div>
+              <div class="calib-avg-row">
+                <span><span data-i18n="calib_avg_label">Average</span> (<span id="calib-sample-count">0</span>): <strong id="calib-avg-delay">-- ms</strong></span>
+                <button type="button" id="btn-calib-apply" class="calib-apply-btn" disabled data-i18n="calib_btn_apply">Apply Average</button>
+              </div>
+            </div>
+
+            <!-- Input Delay Stepper Group -->
+            <div class="calib-group">
+              <div class="calib-group-head">
+                <strong data-i18n="calib_input_title">Input Delay (Audio Offset)</strong>
+                <span class="calib-group-desc" data-i18n="calib_input_desc">Positive delays chart timing later; negative shifts earlier.</span>
+              </div>
+              <div class="calib-stepper">
+                <button type="button" class="step-btn" data-calib-target="input" data-calib-step="-10">-10ms</button>
+                <button type="button" class="step-btn" data-calib-target="input" data-calib-step="-1">-1ms</button>
+                <div id="calib-input-val" class="step-value">0 ms</div>
+                <button type="button" class="step-btn" data-calib-target="input" data-calib-step="1">+1ms</button>
+                <button type="button" class="step-btn" data-calib-target="input" data-calib-step="10">+10ms</button>
+              </div>
+            </div>
+
+            <!-- Hitsound Delay Stepper Group -->
+            <div id="calib-hitsound-group" class="calib-group">
+              <div class="calib-group-head">
+                <div class="calib-group-title-row">
+                  <strong data-i18n="calib_hitsound_title">Hitsound Delay</strong>
+                  <span id="calib-hitsound-off-badge" class="calib-off-badge hidden" data-i18n="calib_hitsound_off_badge">Hitsound OFF</span>
+                </div>
+                <span class="calib-group-desc" data-i18n="calib_hitsound_desc">Optional extra delay (0..200ms) for hitsound audio output.</span>
+              </div>
+              <div class="calib-stepper">
+                <button type="button" class="step-btn" data-calib-target="hitsound" data-calib-step="-10">-10ms</button>
+                <button type="button" class="step-btn" data-calib-target="hitsound" data-calib-step="-1">-1ms</button>
+                <div id="calib-hitsound-val" class="step-value">0 ms</div>
+                <button type="button" class="step-btn" data-calib-target="hitsound" data-calib-step="1">+1ms</button>
+                <button type="button" class="step-btn" data-calib-target="hitsound" data-calib-step="10">+10ms</button>
+              </div>
+              <label class="checkbox-row calib-hs-toggle">
+                <input type="checkbox" id="calib-hitsound-toggle" checked />
+                <span data-i18n="opt_hitsound">Play Hitsounds (Key Tap & Junk Chime)</span>
+              </label>
+            </div>
+
+            <button type="button" id="btn-calib-done" class="primary-btn" data-i18n="calib_btn_done">Done</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- IN-PAGE SCROLL SPEED CALIBRATION MODAL -->
+    <div id="scroll-modal" class="modal calib-modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card calib-card">
+        <div class="calib-header">
+          <div>
+            <h2 data-i18n="scroll_title">Scroll Speed Adjustment</h2>
+            <p class="calib-subtitle" data-i18n="scroll_subtitle">Tune note approach time (ms) and preview real-time 4K falling notes with D / F / J / K.</p>
+          </div>
+          <button type="button" id="btn-scroll-close" class="calib-close-btn" aria-label="Close">×</button>
+        </div>
+
+        <div class="calib-body">
+          <!-- Left: Live 4K Preview Highway -->
+          <div class="calib-lane-col">
+            <canvas id="scroll-canvas"></canvas>
+            <div class="scroll-preview-controls">
+              <button type="button" id="btn-scroll-toggle" class="calib-action-btn" data-i18n="scroll_btn_pause">Pause Preview</button>
+              <div class="scroll-bpm-row">
+                <button type="button" class="scroll-chip-btn" data-scroll-bpm="120">120 BPM</button>
+                <button type="button" class="scroll-chip-btn active" data-scroll-bpm="150">150 BPM</button>
+                <button type="button" class="scroll-chip-btn" data-scroll-bpm="180">180 BPM</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Speed Readout, Steppers, Presets & Upscroll -->
+          <div class="calib-controls-col">
+            <div class="calib-readout-card">
+              <div class="calib-readout-top">
+                <span data-i18n="scroll_current_label">Current Approach Speed</span>
+                <span id="scroll-tier-badge" class="calib-tier-badge">Standard</span>
+              </div>
+              <div id="scroll-big-val" class="calib-instant-num">650 ms</div>
+              <div class="calib-avg-row">
+                <span id="scroll-osu-equiv" class="scroll-readout-sub">osu!mania Speed ≈ 21.1</span>
+              </div>
+            </div>
+
+            <!-- Scroll Speed Stepper Group -->
+            <div class="calib-group">
+              <div class="calib-group-head">
+                <strong data-i18n="scroll_step_title">Approach Time (Smaller = Faster)</strong>
+                <span class="calib-group-desc" data-i18n="scroll_step_desc">Controls how many milliseconds a note takes to travel across the highway (250..1200ms).</span>
+              </div>
+              <div class="calib-stepper">
+                <button type="button" class="step-btn" data-scroll-step="-50">-50ms</button>
+                <button type="button" class="step-btn" data-scroll-step="-10">-10ms</button>
+                <div id="scroll-ms-val" class="step-value">650 ms</div>
+                <button type="button" class="step-btn" data-scroll-step="10">+10ms</button>
+                <button type="button" class="step-btn" data-scroll-step="50">+50ms</button>
+              </div>
+            </div>
+
+            <!-- Quick Presets & Upscroll -->
+            <div class="calib-group">
+              <div class="calib-group-head">
+                <strong data-i18n="scroll_presets_title">Quick Presets & Direction</strong>
+              </div>
+              <div class="scroll-preset-row">
+                <button type="button" class="scroll-chip-btn" data-scroll-preset="900">900ms</button>
+                <button type="button" class="scroll-chip-btn" data-scroll-preset="650">650ms</button>
+                <button type="button" class="scroll-chip-btn" data-scroll-preset="480">480ms</button>
+                <button type="button" class="scroll-chip-btn" data-scroll-preset="360">360ms</button>
+              </div>
+              <label class="checkbox-row calib-hs-toggle">
+                <input type="checkbox" id="scroll-upscroll-toggle" />
+                <span data-i18n="opt_upscroll">Upscroll (notes rise bottom-to-top)</span>
+              </label>
+            </div>
+
+            <button type="button" id="btn-scroll-done" class="primary-btn" data-i18n="calib_btn_done">Done</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
