@@ -76,6 +76,7 @@ deno task build
 BattleRhythm is a solo, non-commercial **Web-first** project heading toward a public Web `v1.0.0` release (followed by a Desktop client in `v1.1.0+`). Throughout development and closed testing, an abstracted `CatalogProvider` (`catalog.json`) simulates the official song pool using local/private `.osz` packs before swapping in 100% legally cleared tracks right before public launch.
 
 - [ROADMAP.md](ROADMAP.md) — Full milestone-based launch roadmap (`v0.1.6.1` → Web `v1.0.0` → Desktop `v1.1.0+`)
+- [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) — Tree-based UI page architecture, locked Coming Soon rules & phased unlock plan
 - [DEVLOG.md](DEVLOG.md) — Versioned changelog (`v0.0.0.0` → `v0.1.6.1`)
 - [GAME_DESIGN.md](GAME_DESIGN.md) — Gameplay loop, dynamic OD judgement, combat economy & scoring rules
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Headless core / browser separation, timing pipeline & multiplayer architecture
@@ -93,6 +94,7 @@ BattleRhythm/
 ├── deno.json                    # Deno tasks (check, build, test, sim, dev)
 ├── README.md                    # Project overview & quick start
 ├── ROADMAP.md                   # Web v1.0.0 & Desktop v1.1.0+ launch roadmap
+├── UI_ARCHITECTURE.md           # Tree-based UI page architecture & phased unlock plan
 ├── DEVLOG.md                    # Versioned changelog (v0.0.0.0 -> v0.1.6.1)
 ├── GAME_DESIGN.md               # Core mechanics, dynamic OD timing & scoring specification
 ├── ARCHITECTURE.md              # Technical architecture & module map
