@@ -6,8 +6,24 @@ import type {
   NoteRuntimeState,
   PlayerStateSnapshot,
 } from '../core/types.ts';
+import {
+  drawAtomicHoldBody,
+  drawAtomicNoteHead,
+  drawAtomicReceptors,
+  drawDiamond,
+  drawF1ArmorFrame,
+  drawF1SlantedGaugeCells,
+  drawFactionStageBackdrop,
+} from './atomic_painters.ts';
 import { type HitEffectStyle, HitEffectsManager } from './hit_effects.ts';
 import { type Locale, t } from './i18n.ts';
+import {
+  DEFAULT_VISUAL_TUNING,
+  MASTER_THEME_TOKENS,
+  type VisualTuningPrefs,
+  getPlayerIndexForSide,
+  resolveChamferMetrics,
+} from './visual_theme.ts';
 
 export interface RenderOptions {
   scrollApproachMs: number;
@@ -17,7 +33,13 @@ export interface RenderOptions {
   locale: Locale;
   hitEffectStyle: HitEffectStyle;
   backgroundImage?: HTMLImageElement | null;
+  visualTuning?: VisualTuningPrefs;
+  interactiveYou?: boolean;
 }
+
+const C = MASTER_THEME_TOKENS.colors;
+const FONT_UI = MASTER_THEME_TOKENS.fontUi;
+const FONT_MONO = MASTER_THEME_TOKENS.fontMono;
 
 const JUDGEMENT_LABELS: Record<JudgementTier, { text: string; color: string }> = {
   purePerfect: { text: 'PURE PERFECT', color: '#38bdf8' },
@@ -25,21 +47,20 @@ const JUDGEMENT_LABELS: Record<JudgementTier, { text: string; color: string }> =
   great: { text: 'GREAT', color: '#4ade80' },
   good: { text: 'GOOD', color: '#60a5fa' },
   meh: { text: 'BAD', color: '#c084fc' },
-  miss: { text: 'MISS', color: '#f43f5e' },
+  miss: { text: 'MISS', color: '#ff3355' },
 };
 
 const TIER_COLORS: Record<BurstTier, string> = {
   skirmish: '#fbbf24',
   assault: '#fb923c',
-  overdrive: '#f43f5e',
+  overdrive: '#ff3355',
 };
-
-const KEY_LABELS = ['D', 'F', 'J', 'K'];
 
 /**
  * High-clarity 60fps+ Canvas 2D Battle Renderer.
- * Renders P1 full 4K Mania Highway, Incoming Garbage Queue, Attack Bank Gauge,
- * Beat-Grid bar lines, Opponent Live Mini-Highway, and combat animations.
+ * Default Master Direction: V3 Broadcast Central Clash Tower with Left-Blue (1P)
+ * and Right-Red (2P) asymmetric edge gradients, F1 chamfered armor, and N1 Prism Crystal notes.
+ * Also supports V0 Classic single-focus fallback and Classic Bar skin via VisualTuningPrefs.
  */
 export class BattleRenderer {
   private ctx: CanvasRenderingContext2D;
@@ -60,12 +81,12 @@ export class BattleRenderer {
 
   resize(): void {
     const rect = this.canvas.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.max(640, Math.floor(rect.width || 1160));
     const h = Math.max(520, Math.floor(rect.height || 720));
-    if (this.canvas.width !== w * dpr || this.canvas.height !== h * dpr) {
-      this.canvas.width = w * dpr;
-      this.canvas.height = h * dpr;
+    if (this.canvas.width !== Math.floor(w * dpr) || this.canvas.height !== Math.floor(h * dpr)) {
+      this.canvas.width = Math.floor(w * dpr);
+      this.canvas.height = Math.floor(h * dpr);
     }
     this.width = w;
     this.height = h;
@@ -73,405 +94,637 @@ export class BattleRenderer {
   }
 
   render(snapshot: MatchSnapshot, opts: RenderOptions): void {
+    const tuning = opts.visualTuning ?? DEFAULT_VISUAL_TUNING;
+    const p0 = snapshot.players[0];
+    const p1 = snapshot.players[1];
+
+    // 1. Chrono-Prism Obsidian + Left-Blue (1P) / Right-Red (2P) Asymmetric Edge Backdrop
+    drawFactionStageBackdrop(this.ctx, this.width, this.height, {
+      playerSide: tuning.playerSide,
+      gradIntensity: tuning.factionGradIntensity,
+      timeMs: Math.max(0, snapshot.timeMs),
+      p0AttackBank: p0.attackBank,
+      p1AttackBank: p1.attackBank,
+      topBarH: MASTER_THEME_TOKENS.arenaV3.topBarH,
+      backgroundImage: opts.backgroundImage,
+    });
+
+    if (tuning.battleLayout === 'v0_classic') {
+      this.renderV0ClassicArena(snapshot, opts, tuning);
+    } else {
+      this.renderV3ClashArena(snapshot, opts, tuning);
+    }
+  }
+
+  // ===========================================================================
+  // MASTER DEFAULT: V3 BROADCAST CENTRAL CLASH TOWER (LEFT 1P BLUE vs RIGHT 2P RED)
+  // ===========================================================================
+  private renderV3ClashArena(
+    snapshot: MatchSnapshot,
+    opts: RenderOptions,
+    tuning: VisualTuningPrefs,
+  ): void {
     const ctx = this.ctx;
     const w = this.width;
     const h = this.height;
+    const p0 = snapshot.players[0];
+    const p1 = snapshot.players[1];
+    const isLeftYou = tuning.playerSide === 'left';
+    const you = isLeftYou ? p0 : p1;
+    const opp = isLeftYou ? p1 : p0;
+    const interactiveYou = opts.interactiveYou ?? true;
+    const chamfer = resolveChamferMetrics(tuning.chamferPreset);
 
-    // Background
-    ctx.fillStyle = '#090d16';
-    ctx.fillRect(0, 0, w, h);
+    // 1. Top Broadcast Header Bar
+    const topH = MASTER_THEME_TOKENS.arenaV3.topBarH;
+    this.drawV3TopBar(snapshot, w, topH, isLeftYou, interactiveYou, opts);
 
-    if (opts.backgroundImage && opts.backgroundImage.complete && opts.backgroundImage.naturalWidth > 0) {
-      const iw = opts.backgroundImage.naturalWidth;
-      const ih = opts.backgroundImage.naturalHeight;
-      const scale = Math.max(w / iw, h / ih);
-      const dw = iw * scale;
-      const dh = ih * scale;
+    // 2. Arena Geometry
+    const crestH = MASTER_THEME_TOKENS.arenaV3.crestH;
+    const crestY = topH + 10;
+    const playTop = crestY + crestH + 6;
+    const playH = Math.max(240, h - playTop - 22);
+    const towerW = Math.min(
+      MASTER_THEME_TOKENS.arenaV3.towerMaxW,
+      Math.max(
+        MASTER_THEME_TOKENS.arenaV3.towerMinW,
+        Math.floor(w * MASTER_THEME_TOKENS.arenaV3.towerWidthRatio),
+      ),
+    );
+    const towerX = Math.floor((w - towerW) / 2);
+    const gap = Math.min(20, Math.max(10, Math.floor(w * 0.015)));
+
+    const leftAvail = towerX - gap - 18;
+    const rightAvail = w - (towerX + towerW + gap) - 18;
+    const leftW = Math.max(
+      148,
+      Math.min(
+        isLeftYou
+          ? MASTER_THEME_TOKENS.arenaV3.primaryHighwayMaxW
+          : MASTER_THEME_TOKENS.arenaV3.secondaryHighwayMaxW,
+        leftAvail,
+      ),
+    );
+    const rightW = Math.max(
+      148,
+      Math.min(
+        !isLeftYou
+          ? MASTER_THEME_TOKENS.arenaV3.primaryHighwayMaxW
+          : MASTER_THEME_TOKENS.arenaV3.secondaryHighwayMaxW,
+        rightAvail,
+      ),
+    );
+    const leftX = towerX - gap - leftW;
+    const rightX = towerX + towerW + gap;
+
+    // 3. Faction Crests above each Highway
+    this.drawFactionCrest(
+      leftX,
+      crestY,
+      leftW,
+      crestH,
+      `1P · ${p0.label.toUpperCase()}`,
+      isLeftYou && interactiveYou,
+      C.blue1P,
+      Math.round(chamfer.panelCutPx * 0.6),
+    );
+    this.drawFactionCrest(
+      rightX,
+      crestY,
+      rightW,
+      crestH,
+      `2P · ${p1.label.toUpperCase()}`,
+      !isLeftYou && interactiveYou,
+      C.red2P,
+      Math.round(chamfer.panelCutPx * 0.6),
+    );
+
+    // 4. Left 1P Blue Highway & Right 2P Red Highway
+    this.drawHighway(p0, leftX, playTop, leftW, playH, snapshot, opts, tuning, {
+      isPrimary: isLeftYou,
+      isMini: !isLeftYou && leftW < 195,
+      factionCol: C.blue1P,
+    });
+    this.drawHighway(p1, rightX, playTop, rightW, playH, snapshot, opts, tuning, {
+      isPrimary: !isLeftYou,
+      isMini: isLeftYou && rightW < 195,
+      factionCol: C.red2P,
+    });
+
+    // 5. Central Clash Tower (F1 Chamfered Armor)
+    drawF1ArmorFrame(ctx, towerX, crestY, towerW, crestH + 6 + playH, {
+      accent: C.volt,
+      border: C.voltBorder,
+      fill: 'rgba(13, 19, 29, 0.94)',
+      cutPx: chamfer.panelCutPx,
+    });
+
+    const tTop = crestY + 12;
+    const youDelta = you.score.matchScore - opp.score.matchScore;
+    ctx.textAlign = 'center';
+    ctx.font = `700 9px ${FONT_MONO}`;
+    ctx.fillStyle = C.muted;
+    ctx.fillText(t(opts.locale, 'hud_score_delta'), w / 2, tTop + 8);
+    ctx.font = `900 18px ${FONT_MONO}`;
+    ctx.fillStyle = youDelta >= 0 ? C.volt : C.red2P;
+    ctx.fillText(`${youDelta >= 0 ? '+' : ''}${youDelta.toFixed(2)}%`, w / 2, tTop + 29);
+
+    // Blue vs Red Tug-of-War Bar
+    const tugX = towerX + 14;
+    const tugW = towerW - 28;
+    const tugY = tTop + 37;
+    const p0Share = Math.max(0.16, Math.min(0.84, 0.5 + (p0.score.matchScore - p1.score.matchScore) * 0.08));
+    ctx.fillStyle = C.blue1P;
+    ctx.fillRect(tugX, tugY, Math.max(2, tugW * p0Share - 1), 5);
+    ctx.fillStyle = C.red2P;
+    ctx.fillRect(tugX + tugW * p0Share + 1, tugY, Math.max(2, tugW * (1 - p0Share) - 1), 5);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(tugX + tugW * p0Share - 1, tugY - 2, 2, 9);
+
+    // Dual Incoming Threat Readouts (1P Left & 2P Right)
+    const inY = tugY + 16;
+    const colW = Math.floor((towerW - 34) / 2);
+    const c1X = towerX + 12;
+    const c2X = towerX + towerW - 12 - colW;
+
+    const drawInBadge = (bx: number, pObj: PlayerStateSnapshot) => {
+      const amt = pObj.pendingIncomingTotal;
+      const soonest = pObj.incomingQueue.length > 0
+        ? Math.min(...pObj.incomingQueue.map((pk: AttackPacket) => pk.settleAtMs))
+        : Infinity;
+      const remMs = Math.max(0, soonest - snapshot.timeMs);
+      const urgent = amt > 0 && remMs < 900;
+      const flash = urgent && Math.floor(Math.max(0, snapshot.timeMs) / 110) % 2 === 0;
+
       ctx.save();
-      ctx.globalAlpha = 0.22;
-      ctx.drawImage(opts.backgroundImage, (w - dw) / 2, (h - dh) / 2, dw, dh);
-      ctx.restore();
-      ctx.fillStyle = 'rgba(9, 13, 22, 0.68)';
-      ctx.fillRect(0, 0, w, h);
-    }
-
-    // Subtle radial ambient glow
-    const bgGrad = ctx.createRadialGradient(w * 0.42, h * 0.45, 40, w * 0.42, h * 0.45, w * 0.65);
-    bgGrad.addColorStop(0, 'rgba(30, 58, 138, 0.14)');
-    bgGrad.addColorStop(1, 'rgba(9, 13, 22, 0)');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    // Top Header Bar (Song progress, cutoff, live score race)
-    this.drawTopBar(snapshot, w, opts.locale);
-
-    const p1 = snapshot.players[0];
-    const p2 = snapshot.players[1];
-
-    // Layout geometry
-    const playTop = 76;
-    const playBottom = h - 24;
-    const playH = playBottom - playTop;
-
-    const highwayW = Math.min(352, Math.floor(w * 0.31));
-    const highwayX = Math.floor(w * 0.41 - highwayW / 2);
-
-    const garbageW = 54;
-    const garbageX = highwayX - garbageW - 18;
-
-    const bankW = 78;
-    const bankX = highwayX + highwayW + 18;
-
-    // Draw P1 Left Stats Column (only when viewport provides non-overlapping space)
-    const statsW = garbageX - 28;
-    if (statsW >= 130) {
-      this.drawPlayerScoreCard(p1, 18, playTop + 12, statsW, snapshot, opts.locale);
-    }
-
-    // Draw P1 Garbage Bar
-    this.drawGarbageBar(p1, garbageX, playTop + 8, garbageW, playH - 16, snapshot.timeMs, opts.locale);
-
-    // Draw P1 4K Highway
-    this.drawHighway(p1, highwayX, playTop, highwayW, playH, snapshot, opts, false);
-
-    // Draw P1 Attack Bank Gauge
-    this.drawAttackBankGauge(p1, bankX, playTop + 8, bankW, playH - 16, snapshot, opts.locale);
-
-    // Draw Opponent Panel & Mini-Highway on Right
-    const oppAreaX = bankX + bankW + 34;
-    const oppAreaW = w - oppAreaX - 18;
-    if (oppAreaW >= 210) {
-      this.drawOpponentZone(p2, oppAreaX, playTop, oppAreaW, playH, snapshot, opts);
-    }
-
-    // Combat effects (attack beams & cancel flashes)
-    this.drawCombatEffects(snapshot, highwayX, highwayW, oppAreaX, oppAreaW, playTop + playH * 0.48, opts.locale);
-
-    // Countdown overlay before 0ms
-    if (snapshot.timeMs < 0) {
-      const sec = Math.ceil(Math.abs(snapshot.timeMs) / 1000);
-      ctx.save();
-      ctx.fillStyle = 'rgba(9, 13, 22, 0.56)';
-      ctx.fillRect(highwayX, playTop, highwayW, playH);
+      ctx.fillStyle = amt > 0
+        ? (flash ? 'rgba(239, 68, 68, 0.45)' : urgent ? 'rgba(220, 38, 38, 0.34)' : 'rgba(255, 122, 26, 0.22)')
+        : 'rgba(30, 41, 59, 0.45)';
+      ctx.fillRect(bx, inY, colW, 28);
+      ctx.fillStyle = amt > 0 ? (urgent ? C.red2P : C.junk) : C.muted;
+      ctx.fillRect(bx, inY, colW, 2);
+      ctx.font = `800 10px ${FONT_MONO}`;
       ctx.textAlign = 'center';
-      ctx.font = '800 18px Inter, system-ui, sans-serif';
-      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(`IN ${amt}`, bx + colW / 2, inY + 14);
+      ctx.font = `600 8.5px ${FONT_MONO}`;
+      ctx.fillStyle = amt > 0 ? '#fef3c7' : C.muted;
       ctx.fillText(
-        `${snapshot.song.title} — ${snapshot.song.bpm} BPM`,
-        highwayX + highwayW / 2,
-        playTop + playH * 0.28,
+        amt > 0 ? `${(remMs / 1000).toFixed(1)}s` : (pObj.activeJunkCount > 0 ? `${pObj.activeJunkCount} JUNK` : 'CLEAR'),
+        bx + colW / 2,
+        inY + 24,
       );
-      if (opts.matchBanner) {
-        ctx.font = '700 11px Inter, system-ui, sans-serif';
-        ctx.fillStyle = '#fbbf24';
-        ctx.fillText(opts.matchBanner, highwayX + highwayW / 2, playTop + playH * 0.33);
+      ctx.restore();
+    };
+    drawInBadge(c1X, p0);
+    drawInBadge(c2X, p1);
+
+    // Dual 20-Cell F1 Slanted Parallelogram AP Gauges
+    const gTop = inY + 38;
+    const gBot = playTop + playH - 66;
+    const gH = Math.max(84, gBot - gTop);
+    drawF1SlantedGaugeCells(ctx, c1X, gTop, colW, gH, p0.attackBank, p0.maxBank, C.blue1P, 1, chamfer.cutScale);
+    drawF1SlantedGaugeCells(ctx, c2X, gTop, colW, gH, p1.attackBank, p1.maxBank, C.red2P, -1, chamfer.cutScale);
+
+    // Continuous fractional AP charge sub-bars
+    const chY = gBot + 5;
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(c1X, chY, colW, 4);
+    ctx.fillRect(c2X, chY, colW, 4);
+    if (p0.attackCharge > 0) {
+      ctx.fillStyle = C.blue1P;
+      ctx.fillRect(c1X, chY, Math.max(3, colW * p0.attackCharge), 4);
+    }
+    if (p1.attackCharge > 0) {
+      ctx.fillStyle = C.red2P;
+      ctx.fillRect(c2X, chY, Math.max(3, colW * p1.attackCharge), 4);
+    }
+
+    // Numeric AP & Streak Readouts
+    ctx.font = `800 11px ${FONT_MONO}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = C.blue1P;
+    ctx.fillText(`${p0.attackBank} AP`, c1X + colW / 2, chY + 19);
+    ctx.fillStyle = C.red2P;
+    ctx.fillText(`${p1.attackBank} AP`, c2X + colW / 2, chY + 19);
+
+    ctx.font = `600 9px ${FONT_MONO}`;
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillText(`⚡${p0.combatStreak}`, c1X + colW / 2, chY + 32);
+    ctx.fillText(`⚡${p1.combatStreak}`, c2X + colW / 2, chY + 32);
+
+    // Bottom [SPACE] Tactical Prompt Anchored to YOU
+    const spY = playTop + playH - 14;
+    const youTier: BurstTier =
+      you.attackBank >= 11 ? 'overdrive' : you.attackBank >= 6 ? 'assault' : 'skirmish';
+    ctx.font = `900 10px ${FONT_MONO}`;
+    ctx.textAlign = 'center';
+    if (snapshot.attacksLocked) {
+      ctx.fillStyle = C.muted;
+      ctx.fillText(t(opts.locale, 'hud_locked'), w / 2, spY);
+    } else if (you.canFireDefensive) {
+      ctx.fillStyle = C.volt;
+      const lbl = `${t(opts.locale, 'hud_space_key')} ${t(opts.locale, 'hud_space_cancel')}`;
+      ctx.fillText(isLeftYou ? `◀ ${lbl}` : `${lbl} ▶`, w / 2, spY);
+    } else if (you.canFireOffensive) {
+      ctx.fillStyle = TIER_COLORS[youTier];
+      const lbl = `${t(opts.locale, 'hud_space_key')} ${t(opts.locale, `hud_tier_${youTier}`)}`;
+      ctx.fillText(isLeftYou ? `◀ ${lbl}` : `${lbl} ▶`, w / 2, spY);
+    } else {
+      ctx.fillStyle = C.muted;
+      ctx.fillText(t(opts.locale, 'hud_build_ap'), w / 2, spY);
+    }
+
+    // 6. Cross-Arena Combat Laser Beams & Cancel Shockwaves
+    this.drawV3CombatEffects(snapshot, leftX + leftW, rightX, playTop + playH * 0.48, opts.locale);
+
+    // 7. Pre-song Countdown Overlay on Primary YOU Highway
+    if (snapshot.timeMs < 0) {
+      const targetX = isLeftYou ? leftX : rightX;
+      const targetW = isLeftYou ? leftW : rightW;
+      this.drawCountdownOverlay(snapshot, targetX, playTop, targetW, playH, opts, isLeftYou ? C.blue1P : C.red2P);
+    }
+  }
+
+  private drawV3TopBar(
+    snapshot: MatchSnapshot,
+    w: number,
+    topH: number,
+    isLeftYou: boolean,
+    interactiveYou: boolean,
+    opts: RenderOptions,
+  ): void {
+    const ctx = this.ctx;
+    const p0 = snapshot.players[0];
+    const p1 = snapshot.players[1];
+
+    ctx.fillStyle = 'rgba(12, 17, 26, 0.92)';
+    ctx.fillRect(0, 0, w, topH);
+
+    // Blue left wing & Red right wing underline accents
+    ctx.fillStyle = C.blue1P;
+    ctx.fillRect(0, topH - 2, w * 0.34, isLeftYou ? 2.5 : 1.5);
+    ctx.fillStyle = C.red2P;
+    ctx.fillRect(w * 0.66, topH - 2, w * 0.34, !isLeftYou ? 2.5 : 1.5);
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.fillRect(w * 0.34, topH - 1, w * 0.32, 1);
+
+    // Left 1P Wing
+    ctx.textAlign = 'left';
+    ctx.font = `900 15px ${FONT_MONO}`;
+    ctx.fillStyle = C.blue1P;
+    const p0ScoreText = `1P  ${p0.score.matchScore.toFixed(2)}%`;
+    ctx.fillText(p0ScoreText, 16, 25);
+    if (isLeftYou && interactiveYou) {
+      const badgeX = 16 + ctx.measureText(p0ScoreText).width + 10;
+      ctx.fillStyle = C.volt;
+      ctx.fillRect(badgeX, 12, 38, 16);
+      ctx.fillStyle = C.voltInk;
+      ctx.font = `900 10px ${FONT_MONO}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(t(opts.locale, 'hud_you'), badgeX + 19, 23.5);
+      ctx.textAlign = 'left';
+    }
+    ctx.font = `600 10px ${FONT_MONO}`;
+    ctx.fillStyle = C.muted;
+    ctx.fillText(
+      `COMBO ${p0.chartCombo} · LEAK -${p0.score.junkLeakagePct.toFixed(2)}% · NPS ${p0.localMergedNPS}`,
+      16,
+      44,
+    );
+
+    // Right 2P Wing
+    ctx.textAlign = 'right';
+    ctx.font = `900 15px ${FONT_MONO}`;
+    ctx.fillStyle = C.red2P;
+    const p1ScoreText = `${p1.score.matchScore.toFixed(2)}%  2P`;
+    ctx.fillText(p1ScoreText, w - 16, 25);
+    if (!isLeftYou && interactiveYou) {
+      const badgeW = 38;
+      const badgeX = w - 16 - ctx.measureText(p1ScoreText).width - 10 - badgeW;
+      ctx.fillStyle = C.volt;
+      ctx.fillRect(badgeX, 12, badgeW, 16);
+      ctx.fillStyle = C.voltInk;
+      ctx.font = `900 10px ${FONT_MONO}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(t(opts.locale, 'hud_you'), badgeX + badgeW / 2, 23.5);
+      ctx.textAlign = 'right';
+    }
+    ctx.font = `600 10px ${FONT_MONO}`;
+    ctx.fillStyle = C.muted;
+    ctx.fillText(
+      `NPS ${p1.localMergedNPS} · LEAK -${p1.score.junkLeakagePct.toFixed(2)}% · COMBO ${p1.chartCombo}`,
+      w - 16,
+      44,
+    );
+
+    // Center Song Info + Progress Bar + Attack Cutoff Marker
+    ctx.textAlign = 'center';
+    ctx.font = `800 12px ${FONT_UI}`;
+    ctx.fillStyle = C.text;
+    const starStr = snapshot.song.starRating !== undefined ? ` ★${snapshot.song.starRating.toFixed(2)}` : '';
+    const titleStr = `${snapshot.song.title}${starStr} (${snapshot.song.bpm} BPM)`;
+    ctx.fillText(titleStr, w / 2, 20);
+
+    const barW = Math.min(310, w * 0.30);
+    const barX = (w - barW) / 2;
+    const barY = 27;
+    const progress = Math.max(0, Math.min(1, snapshot.timeMs / Math.max(1, snapshot.durationMs)));
+    const cutoffFrac = Math.max(0, Math.min(1, snapshot.attackCutoffMs / Math.max(1, snapshot.durationMs)));
+
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.fillRect(barX, barY, barW, 5);
+    ctx.fillStyle = snapshot.attacksLocked ? C.cutoff : C.volt;
+    ctx.fillRect(barX, barY, barW * progress, 5);
+
+    const cutoffX = barX + barW * cutoffFrac;
+    ctx.fillStyle = C.cutoff;
+    ctx.fillRect(cutoffX - 1, barY - 3, 2.5, 11);
+
+    const timeLeftSec = Math.max(0, Math.ceil((snapshot.durationMs - snapshot.timeMs) / 1000));
+    const cutoffLeftSec = Math.max(0, Math.ceil((snapshot.attackCutoffMs - snapshot.timeMs) / 1000));
+    ctx.font = `600 9.5px ${FONT_MONO}`;
+    ctx.fillStyle = snapshot.attacksLocked ? C.cutoff : C.muted;
+    ctx.fillText(
+      snapshot.attacksLocked
+        ? t(opts.locale, 'hud_final_stretch')
+        : t(opts.locale, 'hud_time_left', { sec: timeLeftSec, cut: cutoffLeftSec }),
+      w / 2,
+      48,
+    );
+  }
+
+  private drawFactionCrest(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    label: string,
+    isYou: boolean,
+    factionCol: string,
+    cutPx: number,
+  ): void {
+    const ctx = this.ctx;
+    drawF1ArmorFrame(ctx, x, y, w, h, {
+      accent: isYou ? C.volt : factionCol,
+      border: isYou ? factionCol : 'rgba(148, 163, 184, 0.32)',
+      fill: isYou
+        ? (factionCol === C.red2P ? 'rgba(65, 16, 28, 0.90)' : 'rgba(10, 38, 58, 0.90)')
+        : 'rgba(17, 23, 34, 0.88)',
+      cutPx,
+      reticles: false,
+    });
+    ctx.save();
+    ctx.font = `800 11px ${FONT_MONO}`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = factionCol;
+    const maxLabel = label.length > 22 ? `${label.slice(0, 21)}…` : label;
+    ctx.fillText(maxLabel, x + 10, y + 16);
+
+    if (isYou) {
+      const bw = 42;
+      ctx.fillStyle = C.volt;
+      ctx.fillRect(x + w - bw - 10, y + 5, bw, 14);
+      ctx.fillStyle = C.voltInk;
+      ctx.font = `900 10px ${FONT_MONO}`;
+      ctx.textAlign = 'center';
+      ctx.fillText('YOU', x + w - bw / 2 - 10, y + 15.5);
+    } else {
+      ctx.font = `700 9.5px ${FONT_MONO}`;
+      ctx.textAlign = 'right';
+      ctx.fillStyle = C.muted;
+      ctx.fillText('RIVAL', x + w - 10, y + 15.5);
+    }
+    ctx.restore();
+  }
+
+  private drawV3CombatEffects(
+    snapshot: MatchSnapshot,
+    leftRightEdge: number,
+    rightLeftEdge: number,
+    midY: number,
+    locale: Locale,
+  ): void {
+    const ctx = this.ctx;
+    const cx = (leftRightEdge + rightLeftEdge) / 2;
+
+    for (const ef of snapshot.effects) {
+      const age = snapshot.timeMs - ef.timeMs;
+      if (age < 0 || age > 950) continue;
+      const prog = age / 950;
+      const alpha = Math.max(0, 1 - prog);
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (ef.type === 'attack_canceled') {
+        ctx.strokeStyle = C.volt;
+        ctx.lineWidth = 2.5;
+        drawDiamond(ctx, cx, midY, 16 + prog * 44, false, true);
+        ctx.font = `900 12px ${FONT_MONO}`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = C.volt;
+        ctx.fillText(
+          t(locale, 'hud_shield_cancel', { amount: ef.amount }),
+          cx,
+          midY - 22 - prog * 18,
+        );
+      } else if (ef.type === 'attack_sent') {
+        const fromLeft = ef.playerIndex === 0;
+        const x0 = fromLeft ? leftRightEdge : rightLeftEdge;
+        const x1 = fromLeft ? rightLeftEdge : leftRightEdge;
+        const curX = x0 + (x1 - x0) * Math.min(1, prog * 1.45);
+        const col = fromLeft ? C.blue1P : C.red2P;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = ef.tier === 'overdrive' ? 5 : ef.tier === 'assault' ? 3.5 : 2.5;
+        ctx.beginPath();
+        ctx.moveTo(x0, midY);
+        ctx.lineTo(curX, midY);
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        drawDiamond(ctx, curX, midY, 6, true, false);
       }
-      ctx.font = '800 56px Inter, system-ui, sans-serif';
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillText(sec > 0 ? String(sec) : 'GO!', highwayX + highwayW / 2, playTop + playH * 0.46);
-      ctx.font = '600 13px Inter, system-ui, sans-serif';
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fillText(t(opts.locale, 'hud_countdown_hint'), highwayX + highwayW / 2, playTop + playH * 0.54);
       ctx.restore();
     }
   }
 
-  private drawTopBar(snapshot: MatchSnapshot, w: number, locale: Locale): void {
-    const ctx = this.ctx;
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(0, 0, w, 66);
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
-    ctx.fillRect(0, 65, w, 1);
-
-    // Progress bar geometry (used to bound left title/subtitle maxWidth)
-    const barX = Math.floor(w * 0.27);
-    const barW = Math.floor(w * 0.46);
-    const leftMaxW = Math.max(120, barX - 30);
-
-    // Song title & BPM
-    ctx.font = '700 15px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#f8fafc';
-    ctx.textAlign = 'left';
-    ctx.fillText(snapshot.song.title, 18, 25, leftMaxW);
-
-    const diffLabel = t(locale, `diff_${snapshot.song.difficulty}` as const);
-    const odVal = snapshot.timing?.overallDifficulty ?? snapshot.song.overallDifficulty ?? 8;
-    const starTag = `★ ${snapshot.song.starRating.toFixed(2)} • OD ${odVal.toFixed(1)}`;
-    ctx.font = '500 12px Inter, system-ui, sans-serif';
-    ctx.fillStyle = snapshot.song.accentColor || '#94a3b8';
-    const starW = ctx.measureText(starTag).width;
-    ctx.fillText(starTag, 18, 44, leftMaxW);
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText(
-      ` • ${snapshot.song.bpm} BPM • ${snapshot.song.versionName ?? diffLabel} • ${snapshot.song.subtitle}`,
-      18 + starW,
-      44,
-      Math.max(60, leftMaxW - starW),
-    );
-
-    // Progress bar with attack cutoff marker
-    const barY = 18;
-    const barH = 10;
-
-    ctx.fillStyle = '#1e293b';
-    this.roundRect(barX, barY, barW, barH, 5, true);
-
-    const prog = Math.max(0, Math.min(1, snapshot.timeMs / Math.max(1, snapshot.durationMs)));
-    ctx.fillStyle = snapshot.attacksLocked ? '#f43f5e' : '#38bdf8';
-    if (prog > 0) {
-      this.roundRect(barX, barY, Math.max(6, barW * prog), barH, 5, true);
-    }
-
-    const cutoffFrac = Math.max(0, Math.min(1, snapshot.attackCutoffMs / Math.max(1, snapshot.durationMs)));
-    const cutoffX = barX + barW * cutoffFrac;
-    ctx.fillStyle = '#fbbf24';
-    ctx.fillRect(cutoffX - 1, barY - 3, 2, barH + 6);
-
-    ctx.font = '600 11px Inter, system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    if (snapshot.attacksLocked) {
-      ctx.fillStyle = '#fb7185';
-      ctx.fillText(t(locale, 'hud_final_stretch'), barX + barW / 2, 46);
-    } else {
-      const remSec = Math.max(0, Math.ceil((snapshot.durationMs - snapshot.timeMs) / 1000));
-      const cutSec = Math.max(0, Math.ceil((snapshot.attackCutoffMs - snapshot.timeMs) / 1000));
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillText(t(locale, 'hud_time_left', { sec: remSec, cut: cutSec }), barX + barW / 2, 46);
-    }
-
-    // Live Match Score vs Pill on right
-    const p1Score = snapshot.players[0].score.matchScore;
-    const p2Score = snapshot.players[1].score.matchScore;
-    ctx.textAlign = 'right';
-    ctx.font = '700 15px Inter, system-ui, sans-serif';
-    ctx.fillStyle = p1Score >= p2Score ? '#38bdf8' : '#cbd5e1';
-    ctx.fillText(`${p1Score.toFixed(2)}%`, w - 130, 29);
-    ctx.fillStyle = '#64748b';
-    ctx.fillText(t(locale, 'hud_vs'), w - 98, 29);
-    ctx.fillStyle = p2Score > p1Score ? '#f43f5e' : '#cbd5e1';
-    ctx.fillText(`${p2Score.toFixed(2)}%`, w - 18, 29);
-
-    ctx.font = '500 11px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText(t(locale, 'hud_match_score'), w - 18, 47);
-  }
-
-  private drawPlayerScoreCard(
-    p: PlayerStateSnapshot,
-    x: number,
-    y: number,
-    w: number,
+  // ===========================================================================
+  // SELECTABLE FALLBACK: V0 CLASSIC SINGLE-FOCUS ARENA (UPGRADED WITH F1 + N1)
+  // ===========================================================================
+  private renderV0ClassicArena(
     snapshot: MatchSnapshot,
-    locale: Locale,
+    opts: RenderOptions,
+    tuning: VisualTuningPrefs,
   ): void {
     const ctx = this.ctx;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
-    ctx.lineWidth = 1;
-    this.roundRect(x, y, w, 290, 10, true, true);
+    const w = this.width;
+    const h = this.height;
+    const youIdx = getPlayerIndexForSide(tuning.playerSide);
+    const oppIdx = (1 - youIdx) as 0 | 1;
+    const you = snapshot.players[youIdx];
+    const opp = snapshot.players[oppIdx];
+    const isLeftYou = tuning.playerSide === 'left';
+    const youCol = isLeftYou ? C.blue1P : C.red2P;
+    const oppCol = isLeftYou ? C.red2P : C.blue1P;
+    const chamfer = resolveChamferMetrics(tuning.chamferPreset);
 
-    ctx.textAlign = 'left';
-    ctx.font = '700 13px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillText(p.label.toUpperCase(), x + 14, y + 26);
+    const topH = MASTER_THEME_TOKENS.arenaV3.topBarH;
+    this.drawV3TopBar(snapshot, w, topH, isLeftYou, opts.interactiveYou ?? true, opts);
 
-    ctx.font = '800 28px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillText(`${p.score.matchScore.toFixed(2)}%`, x + 14, y + 60);
+    const playTop = topH + 14;
+    const playH = Math.max(240, h - playTop - 20);
+    const highwayW = Math.min(340, Math.floor(w * 0.30));
+    const highwayX = Math.floor(w * 0.41 - highwayW / 2);
+    const garbageW = 54;
+    const garbageX = highwayX - garbageW - 14;
+    const bankW = 74;
+    const bankX = highwayX + highwayW + 14;
 
-    ctx.font = '500 12px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText(t(locale, 'hud_orig_chart', { val: p.score.chartScore.toFixed(2) }), x + 14, y + 84);
-    ctx.fillStyle = p.score.junkLeakagePct > 0 ? '#fb7185' : '#4ade80';
-    ctx.fillText(t(locale, 'hud_junk_leak', { val: p.score.junkLeakagePct.toFixed(2) }), x + 14, y + 104);
-
-    // Chart Combo vs Combat Streak
-    ctx.fillStyle = 'rgba(30, 41, 59, 0.75)';
-    this.roundRect(x + 12, y + 120, w - 24, 62, 8, true);
-    ctx.font = '600 10px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText(t(locale, 'hud_chart_combo'), x + 22, y + 140);
-    ctx.font = '700 22px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillText(String(p.chartCombo), x + 22, y + 168);
-
-    ctx.textAlign = 'right';
-    ctx.font = '600 10px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#fbbf24';
-    ctx.fillText(t(locale, 'hud_streak'), x + w - 22, y + 140);
-    ctx.font = '700 22px Inter, system-ui, sans-serif';
-    ctx.fillText(String(p.combatStreak), x + w - 22, y + 168);
-
-    // Local NPS & Junk stats
-    ctx.textAlign = 'left';
-    ctx.font = '500 12px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillText(
-      t(locale, 'hud_local_nps', { merged: p.localMergedNPS, base: p.localOriginalNPS }),
-      x + 14,
-      y + 208,
-    );
-    ctx.fillStyle = '#fb923c';
-    ctx.fillText(
-      t(locale, 'hud_junk_cleared', {
-        cleared: p.score.junkPerfect + p.score.junkGreat,
-        total: p.score.junkReceived,
-      }),
-      x + 14,
-      y + 228,
-    );
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText(
-      t(locale, 'hud_ap_sent_cancel', {
-        sent: p.telemetry.totalAPSent,
-        canceled: p.telemetry.totalAPCanceled,
-      }),
-      x + 14,
-      y + 248,
-    );
-
-    const timeMs = snapshot.timeMs;
-    if (p.activeJunkCount > 0 && timeMs > 0) {
-      ctx.fillStyle = '#fb923c';
-      ctx.font = '700 12px Inter, system-ui, sans-serif';
-      ctx.fillText(t(locale, 'hud_junk_active', { count: p.activeJunkCount }), x + 14, y + 272);
+    // Left Stats Card (F1 Frame)
+    const statsW = garbageX - 24;
+    if (statsW >= 136) {
+      drawF1ArmorFrame(ctx, 14, playTop + 6, statsW, 256, {
+        accent: youCol,
+        border: youCol,
+        cutPx: chamfer.panelCutPx,
+      });
+      ctx.textAlign = 'left';
+      ctx.font = `800 12px ${FONT_MONO}`;
+      ctx.fillStyle = youCol;
+      ctx.fillText(you.label.toUpperCase(), 26, playTop + 30);
+      ctx.font = `900 26px ${FONT_MONO}`;
+      ctx.fillStyle = C.text;
+      ctx.fillText(`${you.score.matchScore.toFixed(2)}%`, 26, playTop + 62);
+      ctx.font = `600 11px ${FONT_MONO}`;
+      ctx.fillStyle = C.muted;
+      ctx.fillText(t(opts.locale, 'hud_orig_chart', { val: you.score.chartScore.toFixed(2) }), 26, playTop + 86);
+      ctx.fillStyle = you.score.junkLeakagePct > 0 ? C.red2P : '#4ade80';
+      ctx.fillText(t(opts.locale, 'hud_junk_leak', { val: you.score.junkLeakagePct.toFixed(2) }), 26, playTop + 106);
+      ctx.fillStyle = C.text;
+      ctx.fillText(`COMBO ${you.chartCombo}  |  ⚡${you.combatStreak}`, 26, playTop + 136);
+      ctx.fillStyle = C.muted;
+      ctx.fillText(
+        t(opts.locale, 'hud_local_nps', { merged: you.localMergedNPS, base: you.localOriginalNPS }),
+        26,
+        playTop + 162,
+      );
+      ctx.fillStyle = C.junk;
+      ctx.fillText(
+        t(opts.locale, 'hud_junk_cleared', {
+          cleared: you.score.junkPerfect + you.score.junkGreat,
+          total: you.score.junkReceived,
+        }),
+        26,
+        playTop + 184,
+      );
+      ctx.fillStyle = C.muted;
+      ctx.fillText(
+        t(opts.locale, 'hud_ap_sent_cancel', {
+          sent: you.telemetry.totalAPSent,
+          canceled: you.telemetry.totalAPCanceled,
+        }),
+        26,
+        playTop + 206,
+      );
     }
-  }
 
-  private drawGarbageBar(
-    p: PlayerStateSnapshot,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    timeMs: number,
-    locale: Locale,
-  ): void {
-    const ctx = this.ctx;
-    ctx.fillStyle = '#0f172a';
-    ctx.strokeStyle = p.pendingIncomingTotal > 0 ? 'rgba(249, 115, 22, 0.7)' : 'rgba(148, 163, 184, 0.22)';
-    ctx.lineWidth = 1.5;
-    this.roundRect(x, y, w, h, 8, true, true);
-
+    // Incoming Queue (F1 Frame)
+    drawF1ArmorFrame(ctx, garbageX, playTop + 6, garbageW, playH - 12, {
+      accent: C.junk,
+      border: you.pendingIncomingTotal > 0 ? C.junk : C.border,
+      cutPx: Math.round(chamfer.panelCutPx * 0.7),
+      reticles: false,
+    });
     ctx.textAlign = 'center';
-    ctx.font = '700 10px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText(t(locale, 'hud_incoming'), x + w / 2, y + 16);
-
-    ctx.font = '800 16px Inter, system-ui, sans-serif';
-    ctx.fillStyle = p.pendingIncomingTotal > 0 ? '#fb923c' : '#475569';
-    ctx.fillText(String(p.pendingIncomingTotal), x + w / 2, y + 34);
-
-    // Draw individual queued packets from bottom up sorted by soonest settleAtMs
-    const barBottom = y + h - 10;
-    const usableH = h - 54;
-    const maxDisplayAP = 20;
-    const pxPerAP = usableH / maxDisplayAP;
-    let cursorY = barBottom;
-
-    const packets = p.incomingQueue
-      .slice()
-      .sort((a: AttackPacket, b: AttackPacket) => a.settleAtMs - b.settleAtMs);
-
-    for (const pkt of packets) {
-      const segH = Math.max(14, Math.min(cursorY - (y + 44), pkt.remainingAmount * pxPerAP - 3));
-      if (segH < 8) break;
-      const topY = cursorY - segH;
-      const remMs = Math.max(0, pkt.settleAtMs - timeMs);
-      const urgent = remMs < 850;
-      const flash = urgent && Math.floor(timeMs / 110) % 2 === 0;
-
-      ctx.fillStyle = flash ? '#ef4444' : urgent ? '#dc2626' : '#f97316';
-      this.roundRect(x + 6, topY, w - 12, segH, 4, true);
-
+    ctx.font = `700 9px ${FONT_MONO}`;
+    ctx.fillStyle = C.muted;
+    ctx.fillText('IN', garbageX + garbageW / 2, playTop + 24);
+    ctx.font = `900 16px ${FONT_MONO}`;
+    ctx.fillStyle = you.pendingIncomingTotal > 0 ? C.junk : C.muted;
+    ctx.fillText(String(you.pendingIncomingTotal), garbageX + garbageW / 2, playTop + 42);
+    let cy = playTop + playH - 14;
+    const pxPerAP = (playH - 68) / 20;
+    for (const pkt of you.incomingQueue.slice().sort((a, b) => a.settleAtMs - b.settleAtMs)) {
+      const sh = Math.max(14, Math.min(cy - (playTop + 50), pkt.remainingAmount * pxPerAP - 3));
+      if (sh < 8) break;
+      const ty = cy - sh;
+      const remMs = Math.max(0, pkt.settleAtMs - snapshot.timeMs);
+      ctx.fillStyle = remMs < 850 ? '#dc2626' : C.junk;
+      ctx.fillRect(garbageX + 6, ty, garbageW - 12, sh);
       ctx.fillStyle = '#fff';
-      ctx.font = '700 10px Inter, system-ui, sans-serif';
-      if (segH >= 22) {
-        ctx.fillText(`${pkt.remainingAmount}AP`, x + w / 2, topY + segH / 2 - 1);
-        ctx.font = '600 9px Inter, system-ui, sans-serif';
-        ctx.fillStyle = '#fef3c7';
-        ctx.fillText(`${(remMs / 1000).toFixed(1)}s`, x + w / 2, topY + segH / 2 + 10);
-      } else {
-        ctx.fillText(`${pkt.remainingAmount}`, x + w / 2, topY + segH / 2 + 3);
-      }
-
-      cursorY = topY - 4;
+      ctx.font = `700 9.5px ${FONT_MONO}`;
+      ctx.fillText(`${pkt.remainingAmount}AP`, garbageX + garbageW / 2, ty + sh / 2 + 3);
+      cy = ty - 4;
     }
-  }
 
-  private drawAttackBankGauge(
-    p: PlayerStateSnapshot,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    snapshot: MatchSnapshot,
-    locale: Locale,
-  ): void {
-    const ctx = this.ctx;
-    const tier =
-      p.attackBank <= 5 ? 'skirmish' : p.attackBank <= 10 ? 'assault' : 'overdrive';
-    const ready = p.canFireOffensive || p.canFireDefensive;
+    // Primary Highway
+    this.drawHighway(you, highwayX, playTop, highwayW, playH, snapshot, opts, tuning, {
+      isPrimary: true,
+      isMini: false,
+      factionCol: youCol,
+    });
 
-    ctx.fillStyle = '#0f172a';
-    ctx.strokeStyle = ready ? TIER_COLORS[tier] : 'rgba(148, 163, 184, 0.22)';
-    ctx.lineWidth = ready ? 2 : 1.5;
-    this.roundRect(x, y, w, h, 8, true, true);
-
+    // AP Bank (F1 Frame + Slanted Cells)
+    const tier: BurstTier = you.attackBank >= 11 ? 'overdrive' : you.attackBank >= 6 ? 'assault' : 'skirmish';
+    drawF1ArmorFrame(ctx, bankX, playTop + 6, bankW, playH - 12, {
+      accent: TIER_COLORS[tier],
+      border: (you.canFireOffensive || you.canFireDefensive) ? TIER_COLORS[tier] : C.border,
+      cutPx: Math.round(chamfer.panelCutPx * 0.7),
+      reticles: false,
+    });
     ctx.textAlign = 'center';
-    ctx.font = '700 10px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText(t(locale, 'hud_attack_ap'), x + w / 2, y + 16);
+    ctx.font = `700 9px ${FONT_MONO}`;
+    ctx.fillStyle = C.muted;
+    ctx.fillText('AP', bankX + bankW / 2, playTop + 24);
+    ctx.font = `900 18px ${FONT_MONO}`;
+    ctx.fillStyle = TIER_COLORS[tier];
+    ctx.fillText(String(you.attackBank), bankX + bankW / 2, playTop + 44);
+    drawF1SlantedGaugeCells(
+      ctx,
+      bankX + 12,
+      playTop + 56,
+      bankW - 24,
+      playH - 114,
+      you.attackBank,
+      you.maxBank,
+      youCol,
+      1,
+      chamfer.cutScale,
+    );
 
-    ctx.font = '800 22px Inter, system-ui, sans-serif';
-    ctx.fillStyle = ready ? TIER_COLORS[tier] : '#cbd5e1';
-    ctx.fillText(`${p.attackBank}`, x + w / 2, y + 40);
+    // Opponent Mini-Zone
+    const oppAreaX = bankX + bankW + 22;
+    const oppAreaW = w - oppAreaX - 16;
+    if (oppAreaW >= 180) {
+      drawF1ArmorFrame(ctx, oppAreaX, playTop + 6, oppAreaW, playH - 12, {
+        accent: oppCol,
+        border: oppCol,
+        cutPx: chamfer.panelCutPx,
+      });
+      ctx.textAlign = 'left';
+      ctx.font = `800 12px ${FONT_MONO}`;
+      ctx.fillStyle = oppCol;
+      ctx.fillText(opp.label.toUpperCase(), oppAreaX + 14, playTop + 28);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = C.text;
+      ctx.fillText(`${opp.score.matchScore.toFixed(2)}%`, oppAreaX + oppAreaW - 14, playTop + 28);
 
-    // Segmented AP bar
-    const segBottom = y + h - 62;
-    const segTop = y + 54;
-    const segTotalH = segBottom - segTop;
-    const stepH = segTotalH / p.maxBank;
-
-    for (let i = 0; i < p.maxBank; i++) {
-      const sy = segBottom - (i + 1) * stepH + 2;
-      const sh = Math.max(4, stepH - 3);
-      if (i < p.attackBank) {
-        ctx.fillStyle = i >= 10 ? '#f43f5e' : i >= 5 ? '#fb923c' : '#38bdf8';
-      } else {
-        ctx.fillStyle = '#1e293b';
-      }
-      this.roundRect(x + 10, sy, w - 20, sh, 2, true);
+      const miniW = Math.min(200, oppAreaW - 28);
+      const miniX = oppAreaX + Math.floor((oppAreaW - miniW) / 2);
+      this.drawHighway(opp, miniX, playTop + 42, miniW, playH - 64, snapshot, opts, tuning, {
+        isPrimary: false,
+        isMini: true,
+        factionCol: oppCol,
+      });
     }
 
-    // Fractional charge bar below bank
-    const fracY = segBottom + 8;
-    ctx.fillStyle = '#1e293b';
-    this.roundRect(x + 10, fracY, w - 20, 8, 4, true);
-    if (p.attackCharge > 0) {
-      ctx.fillStyle = '#22d3ee';
-      this.roundRect(x + 10, fracY, Math.max(4, (w - 20) * p.attackCharge), 8, 4, true);
-    }
-
-    // Action hint
-    ctx.font = '800 10px Inter, system-ui, sans-serif';
-    if (snapshot.attacksLocked) {
-      ctx.fillStyle = '#64748b';
-      ctx.fillText(t(locale, 'hud_locked'), x + w / 2, y + h - 18);
-    } else if (p.canFireDefensive) {
-      ctx.fillStyle = '#fbbf24';
-      ctx.fillText('SPACE', x + w / 2, y + h - 26);
-      ctx.fillText(t(locale, 'hud_space_cancel'), x + w / 2, y + h - 13);
-    } else if (p.canFireOffensive) {
-      ctx.fillStyle = TIER_COLORS[tier];
-      ctx.fillText(t(locale, `hud_tier_${tier}` as const), x + w / 2, y + h - 26);
-      ctx.fillText(t(locale, 'hud_space_key'), x + w / 2, y + h - 13);
-    } else {
-      ctx.fillStyle = '#64748b';
-      ctx.fillText(t(locale, 'hud_build_ap'), x + w / 2, y + h - 18);
+    this.drawV3CombatEffects(snapshot, highwayX + highwayW, oppAreaX, playTop + playH * 0.48, opts.locale);
+    if (snapshot.timeMs < 0) {
+      this.drawCountdownOverlay(snapshot, highwayX, playTop, highwayW, playH, opts, youCol);
     }
   }
 
+  // ===========================================================================
+  // SHARED ATOMIC 4K HIGHWAY RENDERER (N1 PRISM CRYSTAL / CLASSIC BAR)
+  // ===========================================================================
   private drawHighway(
     p: PlayerStateSnapshot,
     x: number,
@@ -480,11 +733,12 @@ export class BattleRenderer {
     h: number,
     snapshot: MatchSnapshot,
     opts: RenderOptions,
-    isMini: boolean,
+    tuning: VisualTuningPrefs,
+    cfg: { isPrimary: boolean; isMini: boolean; factionCol: string },
   ): void {
     const ctx = this.ctx;
     const laneW = w / 4;
-    const judgeY = opts.upscroll ? y + Math.round(h * 0.14) : y + Math.round(h * 0.86);
+    const judgeY = opts.upscroll ? y + Math.round(h * 0.16) : y + Math.round(h * 0.84);
     const travelDist = opts.upscroll ? y + h - judgeY : judgeY - y;
     const pxPerMs = travelDist / opts.scrollApproachMs;
 
@@ -493,44 +747,47 @@ export class BattleRenderer {
       return opts.upscroll ? judgeY + dt * pxPerMs : judgeY - dt * pxPerMs;
     };
 
-    // Highway container
     ctx.save();
     ctx.beginPath();
     ctx.rect(x, y, w, h);
     ctx.clip();
 
-    ctx.fillStyle = isMini ? 'rgba(15, 23, 42, 0.92)' : '#0b1120';
+    // High-contrast dark interior protecting note visibility against peripheral Red/Blue wash
+    ctx.fillStyle = `rgba(5, 7, 10, ${tuning.highwayDimAlpha.toFixed(2)})`;
     ctx.fillRect(x, y, w, h);
 
-    // Top hazard glow if player has active or imminent Junk
+    // Subtle top/bottom faction lip glow
+    const rgb = cfg.factionCol === C.red2P ? C.red2PLightRgb : C.blue1PLightRgb;
+    const lipAlpha = cfg.isPrimary ? 0.16 : 0.08;
+    const lipG = ctx.createLinearGradient(x, y, x, y + h);
+    lipG.addColorStop(0, `rgba(${rgb}, ${lipAlpha})`);
+    lipG.addColorStop(0.18, 'rgba(0, 0, 0, 0)');
+    lipG.addColorStop(0.82, 'rgba(0, 0, 0, 0)');
+    lipG.addColorStop(1, `rgba(${rgb}, ${lipAlpha * 1.1})`);
+    ctx.fillStyle = lipG;
+    ctx.fillRect(x, y, w, h);
+
+    // Top hazard glow when player has active or imminent Junk
     if (p.activeJunkCount > 0 || p.pendingIncomingTotal > 0) {
       const topGrad = ctx.createLinearGradient(x, y, x, y + 60);
-      topGrad.addColorStop(0, p.activeJunkCount > 0 ? 'rgba(249, 115, 22, 0.25)' : 'rgba(249, 115, 22, 0.10)');
-      topGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
+      topGrad.addColorStop(0, p.activeJunkCount > 0 ? 'rgba(255, 122, 26, 0.28)' : 'rgba(255, 122, 26, 0.12)');
+      topGrad.addColorStop(1, 'rgba(255, 122, 26, 0)');
       ctx.fillStyle = topGrad;
       ctx.fillRect(x, y, w, 60);
     }
 
     const isEnhanced = opts.hitEffectStyle === 'enhanced';
     if (isEnhanced) {
-      this.hitEffects.ingest(p.playerIndex, p.recentPopups, snapshot.timeMs, isMini);
+      this.hitEffects.ingest(p.playerIndex, p.recentPopups, snapshot.timeMs, !cfg.isPrimary);
     }
 
-    // Key press beams
+    // Active key press beams
     for (let lane = 0; lane < 4; lane++) {
       if (p.heldLanes[lane]) {
         const lx = x + lane * laneW;
-        const beamGrad = ctx.createLinearGradient(lx, y, lx, judgeY);
-        const isOuter = lane === 0 || lane === 3;
-        beamGrad.addColorStop(0, 'rgba(56, 189, 248, 0.0)');
-        if (isEnhanced) {
-          beamGrad.addColorStop(
-            1,
-            isOuter ? 'rgba(248, 250, 252, 0.25)' : 'rgba(56, 189, 248, 0.28)',
-          );
-        } else {
-          beamGrad.addColorStop(1, 'rgba(56, 189, 248, 0.22)');
-        }
+        const beamGrad = ctx.createLinearGradient(lx, opts.upscroll ? y + h : y, lx, judgeY);
+        beamGrad.addColorStop(0, `rgba(${rgb}, 0)`);
+        beamGrad.addColorStop(1, `rgba(${rgb}, 0.25)`);
         ctx.fillStyle = beamGrad;
         ctx.fillRect(lx, y, laneW, h);
       }
@@ -546,14 +803,12 @@ export class BattleRenderer {
       ctx.stroke();
     }
 
-    // Beat lines (uses exact multi-BPM grid from snapshot when available)
+    // Multi-BPM Beat & Bar grid lines
     const minVisibleMs = snapshot.timeMs - 200;
     const maxVisibleMs = snapshot.timeMs + opts.scrollApproachMs + 200;
-
     if (snapshot.beatTimesMs && snapshot.beatTimesMs.length > 0) {
       const beats = snapshot.beatTimesMs;
       const bars = new Set(snapshot.barTimesMs ?? []);
-      // Binary search first visible beat
       let lo = 0;
       let hi = beats.length;
       while (lo < hi) {
@@ -574,51 +829,31 @@ export class BattleRenderer {
         ctx.lineTo(x + w, by);
         ctx.stroke();
       }
-    } else {
-      const beatMs = 60000 / snapshot.song.bpm;
-      const firstNoteMs = snapshot.song.notes[0]?.timeMs ?? 2000;
-      const startBeat = Math.floor((minVisibleMs - firstNoteMs) / beatMs);
-      const endBeat = Math.ceil((maxVisibleMs - firstNoteMs) / beatMs);
-      for (let b = startBeat; b <= endBeat; b++) {
-        const bt = firstNoteMs + b * beatMs;
-        const by = timeToY(bt);
-        if (by < y || by > y + h) continue;
-        const isBar = ((b % 4) + 4) % 4 === 0;
-        ctx.strokeStyle = isBar ? 'rgba(148, 163, 184, 0.22)' : 'rgba(148, 163, 184, 0.07)';
-        ctx.lineWidth = isBar ? 1.5 : 1;
-        ctx.beginPath();
-        ctx.moveTo(x, by);
-        ctx.lineTo(x + w, by);
-        ctx.stroke();
-      }
     }
 
-    // Judgement line & receptors
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
-    ctx.fillRect(x, judgeY - 2, w, 4);
+    const noteH = cfg.isMini ? 9 : 16;
 
-    const noteH = isMini ? 9 : 16;
-    for (let lane = 0; lane < 4; lane++) {
-      const rx = x + lane * laneW + 4;
-      const rw = laneW - 8;
-      ctx.fillStyle = p.heldLanes[lane] ? 'rgba(56, 189, 248, 0.5)' : 'rgba(30, 41, 59, 0.75)';
-      ctx.strokeStyle = p.heldLanes[lane] ? '#38bdf8' : 'rgba(148, 163, 184, 0.45)';
-      ctx.lineWidth = 2;
-      this.roundRect(rx, judgeY - noteH / 2, rw, noteH, 4, true, true);
+    // Atomic Receptors (N1 chamfered [ ━ ] or Classic bar)
+    drawAtomicReceptors(
+      ctx,
+      tuning.noteSkin,
+      x,
+      laneW,
+      judgeY,
+      noteH,
+      p.heldLanes,
+      cfg.factionCol,
+      cfg.isMini,
+      opts.upscroll,
+      cfg.isPrimary,
+      4,
+    );
 
-      if (!isMini) {
-        ctx.font = '700 13px Inter, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = p.heldLanes[lane] ? '#38bdf8' : '#64748b';
-        ctx.fillText(KEY_LABELS[lane], x + lane * laneW + laneW / 2, judgeY + (opts.upscroll ? -18 : 30));
-      }
-    }
-
-    // Notes (Original vs Junk)
+    // Draw Holds first, then Note Heads (Atomic Painters)
     const holdingLanes: ('original' | 'junk' | null)[] = [null, null, null, null];
     for (const st of p.activeNotes) {
       if (st.isHolding) holdingLanes[st.note.lane] = st.note.source;
-      this.drawNote(
+      this.drawAtomicRuntimeNote(
         st,
         x,
         laneW,
@@ -627,9 +862,10 @@ export class BattleRenderer {
         y + h,
         judgeY,
         timeToY,
-        isMini,
+        cfg.isMini,
         snapshot.timeMs,
         opts.upscroll,
+        tuning.noteSkin,
       );
     }
 
@@ -645,17 +881,17 @@ export class BattleRenderer {
         p.heldLanes,
         holdingLanes,
         snapshot.timeMs,
-        isMini,
+        !cfg.isPrimary,
       );
     }
 
-    // Judgement popup (P1 primary)
-    if (!isMini && p.lastPopup && snapshot.timeMs - p.lastPopup.timeMs < 550) {
+    // Judgement Popup + Combo
+    if (p.lastPopup && snapshot.timeMs - p.lastPopup.timeMs < 580) {
       const age = snapshot.timeMs - p.lastPopup.timeMs;
-      const alpha = Math.max(0, 1 - age / 550);
+      const alpha = Math.max(0, 1 - age / 580);
       const meta = JUDGEMENT_LABELS[p.lastPopup.judgement];
       const textColor = p.lastPopup.source === 'junk' && p.lastPopup.judgement !== 'miss'
-        ? '#fb923c'
+        ? C.junk
         : meta.color;
       const label = p.lastPopup.holdEvent === 'hold_break'
         ? 'HOLD MISS'
@@ -667,41 +903,52 @@ export class BattleRenderer {
       ctx.globalAlpha = alpha;
       ctx.textAlign = 'center';
       const popX = x + w / 2;
-      const popY = y + h * 0.44 - age * 0.02;
+      const popY = (opts.upscroll ? y + h * 0.56 : y + h * 0.43) - age * 0.02;
 
-      if (isEnhanced) {
-        const scale = age < 80 ? 1.24 - 0.24 * (age / 80) : 1.0;
+      if (isEnhanced && cfg.isPrimary) {
+        const scale = age < 80 ? 1.22 - 0.22 * (age / 80) : 1.0;
         ctx.save();
         ctx.translate(popX, popY);
         ctx.scale(scale, scale);
         ctx.shadowColor = textColor;
-        ctx.shadowBlur = 14;
-        ctx.font = '800 23px Inter, system-ui, sans-serif';
+        ctx.shadowBlur = 12;
+        ctx.font = `900 22px ${FONT_UI}`;
         ctx.fillStyle = textColor;
         ctx.fillText(label, 0, 0);
         ctx.restore();
       } else {
-        ctx.font = '800 22px Inter, system-ui, sans-serif';
+        ctx.font = `800 ${cfg.isPrimary ? 21 : 13}px ${FONT_UI}`;
         ctx.fillStyle = textColor;
         ctx.fillText(label, popX, popY);
       }
 
-      if (opts.showHitErrorMs && p.lastPopup.hitErrorMs !== null && p.lastPopup.judgement !== 'miss') {
+      if (cfg.isPrimary && p.chartCombo > 1) {
+        ctx.font = `900 28px ${FONT_MONO}`;
+        ctx.fillStyle = C.text;
+        ctx.fillText(String(p.chartCombo), popX, popY + 32);
+      }
+
+      if (
+        cfg.isPrimary &&
+        opts.showHitErrorMs &&
+        p.lastPopup.hitErrorMs !== null &&
+        p.lastPopup.judgement !== 'miss'
+      ) {
         const sign = p.lastPopup.hitErrorMs >= 0 ? '+' : '';
-        ctx.font = '600 12px Inter, system-ui, sans-serif';
+        ctx.font = `700 11px ${FONT_MONO}`;
         ctx.fillStyle = '#cbd5e1';
-        ctx.fillText(`${sign}${Math.round(p.lastPopup.hitErrorMs)}ms`, popX, popY + 18);
+        ctx.fillText(`${sign}${Math.round(p.lastPopup.hitErrorMs)}ms`, popX, popY + (p.chartCombo > 1 ? 48 : 18));
       }
       ctx.restore();
     }
 
-    // Enhanced Early/Late Hit-Error Timing Bar
-    if (isEnhanced && !isMini) {
+    // Enhanced Early/Late Hit-Error Timing Bar on Primary YOU Highway
+    if (isEnhanced && cfg.isPrimary) {
       this.hitEffects.renderTimingBar(
         ctx,
         x + w / 2,
-        y + h * 0.52,
-        Math.min(180, w * 0.56),
+        opts.upscroll ? y + h * 0.68 : y + h * 0.57,
+        Math.min(180, w * 0.58),
         snapshot.timeMs,
         opts.locale,
         snapshot.timing,
@@ -710,13 +957,24 @@ export class BattleRenderer {
 
     ctx.restore();
 
-    // Outer border
-    ctx.strokeStyle = isMini ? 'rgba(148, 163, 184, 0.25)' : 'rgba(56, 189, 248, 0.35)';
-    ctx.lineWidth = isMini ? 1.5 : 2;
+    // F1 Outer Armor Border + Side Mechanical Clamps (tinted 1P Blue or 2P Red)
+    ctx.save();
+    ctx.strokeStyle = cfg.isPrimary
+      ? cfg.factionCol
+      : (cfg.factionCol === C.red2P ? 'rgba(255, 51, 85, 0.52)' : 'rgba(56, 189, 248, 0.52)');
+    ctx.lineWidth = cfg.isPrimary ? 2.2 : 1.4;
     ctx.strokeRect(x, y, w, h);
+    if (cfg.isPrimary) {
+      ctx.fillStyle = cfg.factionCol;
+      for (const py of [y + 26, y + h / 2, y + h - 26]) {
+        ctx.fillRect(x - 4.5, py - 7, 4.5, 14);
+        ctx.fillRect(x + w, py - 7, 4.5, 14);
+      }
+    }
+    ctx.restore();
   }
 
-  private drawNote(
+  private drawAtomicRuntimeNote(
     st: NoteRuntimeState,
     highwayX: number,
     laneW: number,
@@ -728,34 +986,26 @@ export class BattleRenderer {
     isMini: boolean,
     songTimeMs: number,
     upscroll: boolean,
+    skin: VisualTuningPrefs['noteSkin'],
   ): void {
     const ctx = this.ctx;
     const note = st.note;
-    const nx = highwayX + note.lane * laneW + (isMini ? 3 : 5);
-    const nw = laneW - (isMini ? 6 : 10);
+    const pad = isMini ? 2 : 5;
+    const nx = highwayX + note.lane * laneW + pad;
+    const nw = laneW - pad * 2;
     const isJunk = note.source === 'junk';
     const isOuter = note.lane === 0 || note.lane === 3;
     const isOverhold = Boolean(st.isHolding && note.endMs !== null && songTimeMs > note.endMs);
 
-    // Hold body
     if (note.kind === 'hold' && note.endMs !== null) {
       const headY = st.isHolding ? judgeY : timeToY(note.timeMs);
       const tailY = timeToY(note.endMs);
-      // Do not invert hold body once songTimeMs passes endMs while still holding
       const validBody = !st.isHolding || (upscroll ? tailY >= headY : tailY <= headY);
       if (validBody) {
         const top = Math.min(headY, tailY);
         const bot = Math.max(headY, tailY);
         if (bot >= clipTop && top <= clipBottom) {
-          ctx.fillStyle = isJunk
-            ? 'rgba(249, 115, 22, 0.42)'
-            : isOuter
-            ? 'rgba(248, 250, 252, 0.34)'
-            : 'rgba(56, 189, 248, 0.40)';
-          ctx.fillRect(nx + 4, top, nw - 8, bot - top);
-          ctx.strokeStyle = isJunk ? '#fb923c' : isOuter ? '#e2e8f0' : '#38bdf8';
-          ctx.lineWidth = 1.5;
-          ctx.strokeRect(nx + 4, top, nw - 8, bot - top);
+          drawAtomicHoldBody(ctx, skin, nx, nw, top, bot, isOuter, isJunk, isMini);
         }
       }
     }
@@ -765,158 +1015,51 @@ export class BattleRenderer {
     if (ny < clipTop - 20 || ny > clipBottom + 20) return;
 
     if (isOverhold) {
+      ctx.save();
       ctx.fillStyle = '#fbbf24';
       ctx.strokeStyle = '#fef08a';
       ctx.lineWidth = isMini ? 1 : 2;
-      this.roundRect(nx, ny - noteH / 2, nw, noteH, 4, true, true);
-    } else if (isJunk) {
-      // Unmistakable Hazard Orange/Amber Junk note with chevron stripes
-      ctx.fillStyle = '#f97316';
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = isMini ? 1 : 2;
-      this.roundRect(nx, ny - noteH / 2, nw, noteH, 4, true, true);
-
-      if (!isMini) {
-        ctx.fillStyle = '#431407';
-        ctx.fillRect(nx + 6, ny - 2, nw - 12, 4);
-      }
-    } else {
-      // Classic 4K Mania White-Blue-Blue-White Original notes
-      ctx.fillStyle = isOuter ? '#ffffff' : '#38bdf8';
-      ctx.strokeStyle = isOuter ? '#cbd5e1' : '#0284c7';
-      ctx.lineWidth = isMini ? 1 : 1.5;
-      this.roundRect(nx, ny - noteH / 2, nw, noteH, 4, true, true);
-    }
-  }
-
-  private drawOpponentZone(
-    p2: PlayerStateSnapshot,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    snapshot: MatchSnapshot,
-    opts: RenderOptions,
-  ): void {
-    const ctx = this.ctx;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-    ctx.strokeStyle = 'rgba(244, 63, 94, 0.28)';
-    ctx.lineWidth = 1.5;
-    this.roundRect(x, y, w, h, 10, true, true);
-
-    // Opponent header stats
-    ctx.textAlign = 'left';
-    ctx.font = '700 13px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#fb7185';
-    ctx.fillText(p2.label.toUpperCase(), x + 14, y + 24);
-
-    ctx.textAlign = 'right';
-    ctx.font = '800 18px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillText(`${p2.score.matchScore.toFixed(2)}%`, x + w - 14, y + 26);
-
-    ctx.textAlign = 'left';
-    ctx.font = '500 11px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText(
-      t(opts.locale, 'hud_opp_stats', {
-        chart: p2.score.chartScore.toFixed(1),
-        bank: p2.attackBank,
-        queue: p2.pendingIncomingTotal,
-      }),
-      x + 14,
-      y + 44,
-    );
-
-    // Opponent mini highway + mini incoming bar
-    const miniTop = y + 58;
-    const miniH = h - 98;
-    const miniBarW = 24;
-    const miniHighW = Math.min(200, w - miniBarW - 42);
-    const miniHighX = x + (w - miniHighW + miniBarW) / 2;
-    const miniBarX = miniHighX - miniBarW - 8;
-
-    this.drawGarbageBar(p2, miniBarX, miniTop, miniBarW, miniH, snapshot.timeMs, opts.locale);
-    this.drawHighway(p2, miniHighX, miniTop, miniHighW, miniH, snapshot, opts, true);
-
-    // Opponent bottom summary
-    ctx.textAlign = 'center';
-    ctx.font = '600 11px Inter, system-ui, sans-serif';
-    ctx.fillStyle = p2.activeJunkCount > 0 ? '#fb923c' : '#94a3b8';
-    ctx.fillText(
-      p2.activeJunkCount > 0
-        ? t(opts.locale, 'hud_opp_defending', { count: p2.activeJunkCount })
-        : t(opts.locale, 'hud_opp_combo_streak', { combo: p2.chartCombo, streak: p2.combatStreak }),
-      x + w / 2,
-      y + h - 16,
-    );
-  }
-
-  private drawCombatEffects(
-    snapshot: MatchSnapshot,
-    p1HighX: number,
-    p1HighW: number,
-    oppX: number,
-    oppW: number,
-    midY: number,
-    locale: Locale,
-  ): void {
-    const ctx = this.ctx;
-    for (const ef of snapshot.effects) {
-      const age = snapshot.timeMs - ef.timeMs;
-      if (age < 0 || age > 750) continue;
-      const p = age / 750;
-      const alpha = 1 - p;
-
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      if (ef.type === 'attack_sent') {
-        const fromX = ef.playerIndex === 0 ? p1HighX + p1HighW : oppX;
-        const toX = ef.playerIndex === 0 ? oppX : p1HighX + p1HighW / 2;
-        const cx = fromX + (toX - fromX) * Math.min(1, p * 1.6);
-        const color = ef.tier ? TIER_COLORS[ef.tier] : '#fb923c';
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(fromX, midY);
-        ctx.lineTo(cx, midY - Math.sin(p * Math.PI) * 50);
-        ctx.stroke();
-
-        ctx.fillStyle = color;
-        ctx.font = '800 14px Inter, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        const tierText = ef.tier ? t(locale, `hud_tier_${ef.tier}` as const) : '';
-        ctx.fillText(`+${ef.amount} AP ${tierText}!`, cx, midY - Math.sin(p * Math.PI) * 56 - 10);
-      } else if (ef.type === 'attack_canceled') {
-        const cx = ef.playerIndex === 0 ? p1HighX - 30 : oppX + 20;
-        ctx.fillStyle = '#38bdf8';
-        ctx.font = '800 14px Inter, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(t(locale, 'hud_shield_cancel', { amount: ef.amount }), cx, midY - age * 0.06);
-      }
+      ctx.fillRect(nx, ny - noteH / 2, nw, noteH);
+      ctx.strokeRect(nx, ny - noteH / 2, nw, noteH);
       ctx.restore();
+    } else {
+      drawAtomicNoteHead(ctx, skin, nx, ny, nw, noteH, isOuter, isJunk, isMini);
     }
   }
 
-  private roundRect(
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    r: number,
-    fill = false,
-    stroke = false,
+  private drawCountdownOverlay(
+    snapshot: MatchSnapshot,
+    highwayX: number,
+    playTop: number,
+    highwayW: number,
+    playH: number,
+    opts: RenderOptions,
+    factionCol: string,
   ): void {
     const ctx = this.ctx;
-    const rad = Math.min(r, w / 2, h / 2);
-    ctx.beginPath();
-    ctx.moveTo(x + rad, y);
-    ctx.arcTo(x + w, y, x + w, y + h, rad);
-    ctx.arcTo(x + w, y + h, x, y + h, rad);
-    ctx.arcTo(x, y + h, x, y, rad);
-    ctx.arcTo(x, y, x + w, y, rad);
-    ctx.closePath();
-    if (fill) ctx.fill();
-    if (stroke) ctx.stroke();
+    const sec = Math.ceil(Math.abs(snapshot.timeMs) / 1000);
+    ctx.save();
+    ctx.fillStyle = 'rgba(8, 11, 15, 0.62)';
+    ctx.fillRect(highwayX, playTop, highwayW, playH);
+    ctx.textAlign = 'center';
+    ctx.font = `800 16px ${FONT_UI}`;
+    ctx.fillStyle = C.text;
+    ctx.fillText(
+      `${snapshot.song.title} — ${snapshot.song.bpm} BPM`,
+      highwayX + highwayW / 2,
+      playTop + playH * 0.28,
+    );
+    if (opts.matchBanner) {
+      ctx.font = `700 11px ${FONT_MONO}`;
+      ctx.fillStyle = C.volt;
+      ctx.fillText(opts.matchBanner, highwayX + highwayW / 2, playTop + playH * 0.34);
+    }
+    ctx.font = `900 58px ${FONT_MONO}`;
+    ctx.fillStyle = factionCol;
+    ctx.fillText(sec > 0 ? String(sec) : 'GO!', highwayX + highwayW / 2, playTop + playH * 0.48);
+    ctx.font = `700 12px ${FONT_MONO}`;
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillText(t(opts.locale, 'hud_countdown_hint'), highwayX + highwayW / 2, playTop + playH * 0.56);
+    ctx.restore();
   }
 }

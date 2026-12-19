@@ -2,7 +2,7 @@
 
 本文件定義 **BattleRhythm** 自目前基線版本（`v0.1.6.1`）演進至 Web 正式版（`v1.0.0`）與桌面端（`v1.1.0+`）的整體 UI 頁面架構、導航規則、灰化鎖定規範與分階段解鎖藍圖。
 
-相關參考文件：[ROADMAP.md](ROADMAP.md)｜[GAME_DESIGN.md](GAME_DESIGN.md)｜[ARCHITECTURE.md](ARCHITECTURE.md)
+相關參考文件：[DESIGN.md](DESIGN.md)｜[ROADMAP.md](ROADMAP.md)｜[GAME_DESIGN.md](GAME_DESIGN.md)｜[ARCHITECTURE.md](ARCHITECTURE.md)
 
 ---
 

@@ -29,7 +29,6 @@ import { AudioClock } from './audio_clock.ts';
 import { ProceduralAudioSynth } from './audio_synth.ts';
 import { CalibrationModal } from './calibration_modal.ts';
 import { DebugPanel } from './debug_panel.ts';
-import { ScrollSpeedModal, approachMsToOsuSpeed } from './scroll_modal.ts';
 import type { HitEffectStyle } from './hit_effects.ts';
 import {
   type Locale,
@@ -45,6 +44,28 @@ import {
   saveStoredOszPack,
 } from './osz_store.ts';
 import { BattleRenderer } from './renderer.ts';
+import { ScrollSpeedModal, approachMsToOsuSpeed } from './scroll_modal.ts';
+import {
+  type BattleLayoutId,
+  type ChamferPreset,
+  DEFAULT_VISUAL_TUNING,
+  type NoteSkinId,
+  type PlayerSide,
+  type VisualTuningPrefs,
+  applyVisualThemeToDocument,
+  getPlayerIndexForSide,
+  sanitizeVisualTuning,
+} from './visual_theme.ts';
+
+type ScreenId =
+  | 'title'
+  | 'menu'
+  | 'multiplayer'
+  | 'singleplayer'
+  | 'lobby'
+  | 'settings'
+  | 'match'
+  | 'results';
 
 interface AppSettings {
   locale: Locale;
@@ -62,9 +83,39 @@ interface AppSettings {
   hitsoundOffsetMs: number;
   upscroll: boolean;
   muted: boolean;
+  devMode: boolean;
+  visual: VisualTuningPrefs;
 }
 
 const PREFS_KEY = 'battlerhythm_prefs_v1';
+
+const HASH_BY_SCREEN: Record<ScreenId, string> = {
+  title: '#/title',
+  menu: '#/menu',
+  multiplayer: '#/multiplayer',
+  singleplayer: '#/singleplayer',
+  lobby: '#/singleplayer/sim',
+  settings: '#/settings',
+  match: '#/match',
+  results: '#/results',
+};
+
+const PARENT_SCREEN: Partial<Record<ScreenId, ScreenId>> = {
+  menu: 'title',
+  multiplayer: 'menu',
+  singleplayer: 'menu',
+  lobby: 'singleplayer',
+  settings: 'menu',
+  results: 'lobby',
+};
+
+function screenFromHash(hash: string): ScreenId | null {
+  const norm = hash.trim().toLowerCase();
+  for (const [id, h] of Object.entries(HASH_BY_SCREEN)) {
+    if (h === norm) return id as ScreenId;
+  }
+  return null;
+}
 
 function loadSavedPrefs(): Partial<AppSettings> & { audioOffsetMs?: number } {
   try {
@@ -87,10 +138,14 @@ function savePrefs(s: AppSettings): void {
         inputOffsetMs: s.inputOffsetMs,
         hitsoundOffsetMs: s.hitsoundOffsetMs,
         upscroll: s.upscroll,
+        scoringMode: s.scoringMode,
+        fireMode: s.fireMode,
+        devMode: s.devMode,
+        visual: s.visual,
       }),
     );
   } catch {
-    // ignore
+    // ignore storage errors
   }
 }
 
@@ -103,8 +158,8 @@ const settings: AppSettings = {
   botDifficulty: 'club',
   botStrategy: 'adaptive',
   watchMode: false,
-  scoringMode: 'leak_penalty',
-  fireMode: 'manual',
+  scoringMode: savedPrefs.scoringMode ?? 'leak_penalty',
+  fireMode: savedPrefs.fireMode ?? 'manual',
   hitEffectStyle: savedPrefs.hitEffectStyle === 'classic' ? 'classic' : 'enhanced',
   hitsoundEnabled: savedPrefs.hitsoundEnabled ?? true,
   scrollApproachMs: savedPrefs.scrollApproachMs ?? 650,
@@ -112,7 +167,12 @@ const settings: AppSettings = {
   hitsoundOffsetMs: savedPrefs.hitsoundOffsetMs ?? 0,
   upscroll: savedPrefs.upscroll ?? false,
   muted: false,
+  devMode: savedPrefs.devMode ?? true,
+  visual: sanitizeVisualTuning(savedPrefs.visual),
 };
+
+let currentScreen: ScreenId = 'title';
+let activeMatchPlayerIndex: 0 | 1 = getPlayerIndexForSide(settings.visual.playerSide);
 
 let audioCtx: AudioContext | null = null;
 let synth: ProceduralAudioSynth | null = null;
@@ -139,6 +199,7 @@ let replayPlaybackEvents: ReplayData['events'] | null = null;
 let replayCursor = 0;
 
 let rafId = 0;
+let titleRafId = 0;
 let lastSeenEffectId = 0;
 const playedHitsoundIds = new Set<number>();
 
@@ -149,9 +210,17 @@ const bgImageCache = new Map<string, HTMLImageElement>();
 let activeBackgroundImage: HTMLImageElement | null = null;
 
 // DOM references
-const lobbyScreen = document.getElementById('lobby-screen') as HTMLElement;
-const matchScreen = document.getElementById('match-screen') as HTMLElement;
-const resultsScreen = document.getElementById('results-screen') as HTMLElement;
+const appEl = document.getElementById('app') as HTMLElement;
+const screenEls: Record<ScreenId, HTMLElement> = {
+  title: document.getElementById('title-screen') as HTMLElement,
+  menu: document.getElementById('main-menu-screen') as HTMLElement,
+  multiplayer: document.getElementById('multiplayer-screen') as HTMLElement,
+  singleplayer: document.getElementById('singleplayer-screen') as HTMLElement,
+  lobby: document.getElementById('lobby-screen') as HTMLElement,
+  settings: document.getElementById('settings-screen') as HTMLElement,
+  match: document.getElementById('match-screen') as HTMLElement,
+  results: document.getElementById('results-screen') as HTMLElement,
+};
 const pauseModal = document.getElementById('pause-modal') as HTMLElement;
 const songListEl = document.getElementById('song-list') as HTMLElement;
 const rouletteBanner = document.getElementById('roulette-banner') as HTMLElement;
@@ -165,15 +234,94 @@ function ensureAudio(): { ctx: AudioContext; synth: ProceduralAudioSynth; clock:
     synth = new ProceduralAudioSynth(audioCtx);
     clock = new AudioClock(audioCtx);
   }
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
   clock!.userOffsetMs = settings.inputOffsetMs;
   clock!.setVolume(0.75, settings.muted);
   return { ctx: audioCtx, synth: synth!, clock: clock! };
 }
 
-function showScreen(name: 'lobby' | 'match' | 'results'): void {
-  lobbyScreen.classList.toggle('hidden', name !== 'lobby');
-  matchScreen.classList.toggle('hidden', name !== 'match');
-  resultsScreen.classList.toggle('hidden', name !== 'results');
+function drawTitleBackdropFrame(ts: number): void {
+  if (currentScreen !== 'title') {
+    titleRafId = 0;
+    return;
+  }
+  const canvas = document.getElementById('title-bg-canvas') as HTMLCanvasElement | null;
+  if (canvas) {
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(320, Math.floor(rect.width || window.innerWidth));
+    const h = Math.max(320, Math.floor(rect.height || window.innerHeight));
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const tSec = ts * 0.001;
+      ctx.strokeStyle = 'rgba(212, 255, 51, 0.12)';
+      ctx.lineWidth = 1;
+      for (let i = -2; i <= 2; i++) {
+        const off = ((tSec * 24 + i * 160) % (w + 260)) - 130;
+        ctx.beginPath();
+        ctx.moveTo(off, h);
+        ctx.lineTo(off + 190, 0);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.24)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.72);
+      ctx.lineTo(w * 0.30, h * 0.72);
+      ctx.lineTo(w * 0.34, h * 0.68);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 51, 85, 0.24)';
+      ctx.beginPath();
+      ctx.moveTo(w, h * 0.28);
+      ctx.lineTo(w * 0.70, h * 0.28);
+      ctx.lineTo(w * 0.66, h * 0.32);
+      ctx.stroke();
+    }
+  }
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (!reduced) {
+    titleRafId = requestAnimationFrame(drawTitleBackdropFrame);
+  }
+}
+
+function showScreen(name: ScreenId, updateHash = true): void {
+  currentScreen = name;
+  for (const [id, el] of Object.entries(screenEls)) {
+    el.classList.toggle('hidden', id !== name);
+  }
+
+  // Control Left-Blue / Right-Red ambient DOM wash
+  const washMode = name === 'lobby' || name === 'results'
+    ? 'faction'
+    : name === 'title'
+    ? 'subtle'
+    : 'none';
+  appEl.setAttribute('data-wash', washMode);
+
+  if (updateHash && window.location.hash !== HASH_BY_SCREEN[name]) {
+    try {
+      history.replaceState(null, '', HASH_BY_SCREEN[name]);
+    } catch {
+      // ignore restricted history environments
+    }
+  }
+
+  if (titleRafId) {
+    cancelAnimationFrame(titleRafId);
+    titleRafId = 0;
+  }
+  if (name === 'title') {
+    titleRafId = requestAnimationFrame(drawTitleBackdropFrame);
+  }
 }
 
 function computeMatchBannerText(): string {
@@ -194,30 +342,75 @@ function computeMatchBannerText(): string {
 }
 
 function syncToolbarLabels(): void {
-  const hitsoundBtn = document.getElementById('btn-hitsound') as HTMLButtonElement | null;
-  const hitFxBtn = document.getElementById('btn-hitfx') as HTMLButtonElement | null;
-  const muteBtn = document.getElementById('btn-mute') as HTMLButtonElement | null;
-
-  if (hitsoundBtn) {
-    hitsoundBtn.textContent = t(
-      settings.locale,
-      settings.hitsoundEnabled ? 'btn_hitsound_on' : 'btn_hitsound_off',
-    );
-    hitsoundBtn.classList.toggle('is-off', !settings.hitsoundEnabled);
-  }
+  const hitFxBtn = document.getElementById('btn-hitfx');
   if (hitFxBtn) {
     hitFxBtn.textContent = t(
       settings.locale,
       settings.hitEffectStyle === 'enhanced' ? 'btn_fx_enhanced' : 'btn_fx_classic',
     );
   }
-  if (muteBtn) {
-    muteBtn.textContent = t(
+  const hsBtn = document.getElementById('btn-hitsound');
+  if (hsBtn) {
+    hsBtn.textContent = t(
       settings.locale,
-      settings.muted ? 'btn_music_off' : 'btn_music_on',
+      settings.hitsoundEnabled ? 'btn_hitsound_on' : 'btn_hitsound_off',
     );
-    muteBtn.classList.toggle('is-off', settings.muted);
   }
+  const muteBtn = document.getElementById('btn-mute');
+  if (muteBtn) {
+    muteBtn.textContent = t(settings.locale, settings.muted ? 'btn_music_off' : 'btn_music_on');
+  }
+  const dbgBtn = document.getElementById('btn-debug');
+  if (dbgBtn) {
+    dbgBtn.classList.toggle('hidden', !settings.devMode);
+  }
+}
+
+function syncVisualControls(): void {
+  applyVisualThemeToDocument(settings.visual, appEl);
+  const isLeft = settings.visual.playerSide === 'left';
+
+  // Sync Lobby & Settings 1P Blue / 2P Red side buttons
+  for (const [leftId, rightId] of [
+    ['btn-lobby-side-left', 'btn-lobby-side-right'],
+    ['btn-st-side-left', 'btn-st-side-right'],
+  ]) {
+    const bL = document.getElementById(leftId);
+    const bR = document.getElementById(rightId);
+    if (bL) bL.classList.toggle('active-blue', isLeft);
+    if (bR) bR.classList.toggle('active-red', !isLeft);
+  }
+
+  const cfgPanel = document.getElementById('lobby-config-panel');
+  if (cfgPanel) {
+    cfgPanel.classList.toggle('f1-blue', isLeft);
+    cfgPanel.classList.toggle('f1-red', !isLeft);
+  }
+
+  const gradRange = document.getElementById('opt-grad-intensity') as HTMLInputElement | null;
+  const gradVal = document.getElementById('val-grad-intensity');
+  if (gradRange) gradRange.value = String(settings.visual.factionGradIntensity);
+  if (gradVal) gradVal.textContent = `${settings.visual.factionGradIntensity}%`;
+
+  const laySel = document.getElementById('opt-battle-layout') as HTMLSelectElement | null;
+  if (laySel) laySel.value = settings.visual.battleLayout;
+
+  const skinSel = document.getElementById('opt-note-skin') as HTMLSelectElement | null;
+  if (skinSel) skinSel.value = settings.visual.noteSkin;
+
+  const chamSel = document.getElementById('opt-chamfer-preset') as HTMLSelectElement | null;
+  if (chamSel) chamSel.value = settings.visual.chamferPreset;
+
+  const devChk = document.getElementById('opt-dev-mode') as HTMLInputElement | null;
+  if (devChk) devChk.checked = settings.devMode;
+
+  syncToolbarLabels();
+}
+
+function setPlayerSide(side: PlayerSide): void {
+  settings.visual.playerSide = side;
+  savePrefs(settings);
+  syncVisualControls();
 }
 
 function setLocale(locale: Locale): void {
@@ -231,26 +424,18 @@ function setLocale(locale: Locale): void {
 
   renderSongCards();
   syncToolbarLabels();
-  syncCalibrationSummary();
   syncScrollSummary();
+  syncCalibrationSummary();
   calibrationModal?.syncUI();
   scrollModal?.syncUI();
-  debugPanel?.setLocale(locale);
-  if (debugPanel && activeEngine) {
-    const snap = activeEngine.getSnapshot();
-    debugPanel.syncConfig(
-      activeConfig,
-      snap.players[0].isBot,
-      settings.hitEffectStyle,
-      settings.hitsoundEnabled,
-    );
-  }
   activeMatchBanner = computeMatchBannerText();
-  if (!resultsScreen.classList.contains('hidden') && lastMatchResult) {
+  debugPanel?.setLocale(locale);
+  if (lastMatchResult && currentScreen === 'results') {
     renderResultsBody(lastMatchResult);
   }
 }
 
+// Track active difficulty chart ID per song group card
 const selectedDiffByGroup = new Map<string, string>([
   ['builtin_neon_pulse', 'neon_pulse'],
   ['builtin_cyber_overdrive', 'cyber_overdrive'],
@@ -266,13 +451,11 @@ function renderSongCards(): void {
   }
 
   for (const group of groups) {
-    // Resolve active difficulty within this song card
     let activeChartId = selectedDiffByGroup.get(group.groupId);
     if (!activeChartId || !group.charts.some((c) => c.id === activeChartId)) {
       activeChartId = group.charts[0].id;
       selectedDiffByGroup.set(group.groupId, activeChartId);
     }
-    // Keep group's selected diff synced if global p1SongId points to one of its charts
     const directMatch = group.charts.find((c) => c.id === settings.p1SongId);
     if (directMatch) {
       activeChartId = directMatch.id;
@@ -295,37 +478,28 @@ function renderSongCards(): void {
       : group.artist;
 
     const card = document.createElement('div');
-    card.className = `song-group-card ${isGroupSelected ? 'selected' : ''}`;
+    card.className = `song-card ${isGroupSelected ? 'selected' : ''}`;
     card.dataset.groupId = group.groupId;
     card.dataset.selectedSongId = activeChart.id;
-    card.style.setProperty('--diff-color', borderColor);
+    card.style.setProperty('--diff-border-color', borderColor);
     card.setAttribute('role', 'button');
     card.tabIndex = 0;
 
     card.innerHTML = `
-      <div class="song-card-head">
+      <div class="song-card-top">
         <div>
-          <div class="song-title-row">
-            <span class="song-title">${group.title}</span>
-            ${isOsu ? `<span class="song-osu-tag">${t(settings.locale, 'osz_badge')}</span>` : ''}
+          <div class="song-card-title">
+            ${isOsu ? `<span class="osz-tag">${t(settings.locale, 'osz_badge')}</span>` : ''}${group.title}
           </div>
-          <div class="song-sub">${artistLine}</div>
+          <div class="song-card-sub">${artistLine}</div>
         </div>
+        <span class="badge-chip" style="background:${activeChart.accentColor};color:${badgeTextColor}">★ ${activeChart.starRating.toFixed(2)} ${diffText}</span>
       </div>
       <div class="song-card-bottom">
-        <div class="song-diff-info">
-          <div class="song-diff-pill-row">
-            <span class="song-star-badge" style="background:${activeChart.accentColor};color:${badgeTextColor}">★ ${activeChart.starRating.toFixed(2)} ${diffText}</span>
-            <span class="song-diff-ver">${versionDisplay}</span>
-          </div>
-          <div class="song-meta">
-            <span>${activeChart.bpm} BPM</span>
-            <span>OD ${(activeChart.overallDifficulty ?? 8).toFixed(1)}</span>
-            <span>${activeChart.notes.length} ${notesUnit}</span>
-            <span>${activeSec}${secUnit}</span>
-          </div>
+        <div class="song-card-meta">
+          ${versionDisplay} · ${activeChart.bpm} BPM · OD ${(activeChart.overallDifficulty ?? 8).toFixed(1)} · ${activeChart.notes.length} ${notesUnit} · ${activeSec}${secUnit}
         </div>
-        <div class="song-diff-dots"></div>
+        <div class="diff-dots-row"></div>
       </div>
     `;
 
@@ -341,7 +515,7 @@ function renderSongCards(): void {
       }
     });
 
-    const dotsWrap = card.querySelector('.song-diff-dots') as HTMLElement;
+    const dotsWrap = card.querySelector('.diff-dots-row') as HTMLElement;
     for (const chart of group.charts) {
       const dotTier = t(settings.locale, `diff_${chart.difficulty}` as const);
       const dot = document.createElement('button');
@@ -370,7 +544,7 @@ function renderSongCards(): void {
         e.stopPropagation();
         removeImportedPack(group.packId!);
       });
-      card.appendChild(rmBtn);
+      dotsWrap.appendChild(rmBtn);
     }
 
     songListEl.appendChild(card);
@@ -430,7 +604,6 @@ async function handleOszFiles(files: FileList | File[]): Promise<void> {
         bytes: buffer,
       });
 
-      // Auto-select the first newly imported 4K chart & lock pick for direct play
       selectedDiffByGroup.set(packId, result.songs[0].id);
       settings.p1SongId = result.songs[0].id;
       settings.forceP1Song = true;
@@ -481,21 +654,71 @@ async function restorePersistedOszPacks(): Promise<void> {
   renderSongCards();
 }
 
-function bindLobbyControls(): void {
-  const botDiffSel = document.getElementById('opt-bot-diff') as HTMLSelectElement;
-  const botStratSel = document.getElementById('opt-bot-strat') as HTMLSelectElement;
-  const scoringSel = document.getElementById('opt-scoring') as HTMLSelectElement;
-  const fireSel = document.getElementById('opt-fire') as HTMLSelectElement;
-  const hitFxSel = document.getElementById('opt-hit-fx') as HTMLSelectElement;
-  const hitsoundChk = document.getElementById('opt-hitsound') as HTMLInputElement;
-  const upscrollChk = document.getElementById('opt-upscroll') as HTMLInputElement;
-  const watchChk = document.getElementById('opt-watch') as HTMLInputElement;
-  const forceSongChk = document.getElementById('opt-force-song') as HTMLInputElement;
-  const startBtn = document.getElementById('btn-start-match') as HTMLButtonElement;
+function bindTreeAndControls(): void {
+  // Title Screen gesture unlocks Web Audio and enters Main Menu
+  const titleEl = screenEls.title;
+  const enterFromTitle = () => {
+    if (currentScreen !== 'title') return;
+    ensureAudio();
+    showScreen('menu');
+  };
+  titleEl.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[data-stop-title]')) return;
+    enterFromTitle();
+  });
+  document.getElementById('btn-title-enter')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    enterFromTitle();
+  });
+
+  // Tree navigation buttons (strict guard against locked items)
+  document.querySelectorAll<HTMLElement>('[data-nav]').forEach((el) => {
+    el.addEventListener('click', () => {
+      if ((el as HTMLButtonElement).disabled || el.classList.contains('is-locked')) return;
+      const dest = el.dataset.nav as ScreenId | undefined;
+      if (dest && dest in screenEls) {
+        showScreen(dest);
+      }
+    });
+  });
+
+  // Settings 6-category tabs
+  document.querySelectorAll<HTMLButtonElement>('[data-st-tab]').forEach((tabBtn) => {
+    tabBtn.addEventListener('click', () => {
+      const targetTab = tabBtn.dataset.stTab;
+      document.querySelectorAll<HTMLButtonElement>('[data-st-tab]').forEach((b) => {
+        const active = b.dataset.stTab === targetTab;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-selected', String(active));
+      });
+      document.querySelectorAll<HTMLElement>('[data-st-pane]').forEach((pane) => {
+        pane.classList.toggle('hidden', pane.dataset.stPane !== targetTab);
+      });
+    });
+  });
+
+  // Player Side selectors (Simulated Battle Setup & Settings -> Visuals)
+  document.querySelectorAll<HTMLButtonElement>('[data-set-side]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const side = btn.dataset.setSide === 'right' ? 'right' : 'left';
+      setPlayerSide(side);
+    });
+  });
+
+  // Language buttons across all screens & pause modal
+  document.querySelectorAll<HTMLButtonElement>('.lang-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const lang = btn.dataset.lang as Locale | undefined;
+      if (lang) setLocale(lang);
+    });
+  });
+
+  // .osz Dropzone
   const dropzone = document.getElementById('osz-dropzone') as HTMLElement;
   const fileInput = document.getElementById('osz-file-input') as HTMLInputElement;
   const browseBtn = document.getElementById('osz-browse-btn') as HTMLButtonElement;
-
   const openPicker = () => fileInput.click();
   browseBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -529,19 +752,32 @@ function bindLobbyControls(): void {
     }
   });
 
-  // Hydrate persisted controls
+  // Lobby & Settings Form Controls
+  const botDiffSel = document.getElementById('opt-bot-diff') as HTMLSelectElement;
+  const botStratSel = document.getElementById('opt-bot-strat') as HTMLSelectElement;
+  const scoringSel = document.getElementById('opt-scoring') as HTMLSelectElement;
+  const fireSel = document.getElementById('opt-fire') as HTMLSelectElement;
+  const hitFxSel = document.getElementById('opt-hit-fx') as HTMLSelectElement;
+  const hitsoundChk = document.getElementById('opt-hitsound') as HTMLInputElement;
+  const upscrollChk = document.getElementById('opt-upscroll') as HTMLInputElement;
+  const watchChk = document.getElementById('opt-watch') as HTMLInputElement;
+  const forceSongChk = document.getElementById('opt-force-song') as HTMLInputElement;
+  const devModeChk = document.getElementById('opt-dev-mode') as HTMLInputElement;
+  const gradRange = document.getElementById('opt-grad-intensity') as HTMLInputElement;
+  const layoutSel = document.getElementById('opt-battle-layout') as HTMLSelectElement;
+  const skinSel = document.getElementById('opt-note-skin') as HTMLSelectElement;
+  const chamferSel = document.getElementById('opt-chamfer-preset') as HTMLSelectElement;
+
+  // Hydrate persisted values
+  scoringSel.value = settings.scoringMode;
+  fireSel.value = settings.fireMode;
   hitFxSel.value = settings.hitEffectStyle;
   hitsoundChk.checked = settings.hitsoundEnabled;
+  upscrollChk.checked = settings.upscroll;
+  devModeChk.checked = settings.devMode;
   syncScrollSummary();
   syncCalibrationSummary();
-  upscrollChk.checked = settings.upscroll;
-
-  document.querySelectorAll<HTMLButtonElement>('.lang-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const lang = btn.dataset.lang as Locale | undefined;
-      if (lang) setLocale(lang);
-    });
-  });
+  syncVisualControls();
 
   botDiffSel.addEventListener('change', () => {
     settings.botDifficulty = botDiffSel.value as BotDifficultyId;
@@ -551,27 +787,17 @@ function bindLobbyControls(): void {
   });
   scoringSel.addEventListener('change', () => {
     settings.scoringMode = scoringSel.value as ScoringMode;
+    savePrefs(settings);
   });
   fireSel.addEventListener('change', () => {
     settings.fireMode = fireSel.value as FireMode;
+    savePrefs(settings);
   });
   hitFxSel.addEventListener('change', () => {
-    settings.hitEffectStyle = hitFxSel.value as HitEffectStyle;
-    savePrefs(settings);
-    syncToolbarLabels();
+    setHitEffectStyle(hitFxSel.value as HitEffectStyle);
   });
   hitsoundChk.addEventListener('change', () => {
-    settings.hitsoundEnabled = hitsoundChk.checked;
-    savePrefs(settings);
-    syncToolbarLabels();
-    syncCalibrationSummary();
-    calibrationModal?.syncUI();
-  });
-  document.getElementById('btn-open-scroll')?.addEventListener('click', () => {
-    scrollModal?.open();
-  });
-  document.getElementById('btn-open-calibration')?.addEventListener('click', () => {
-    calibrationModal?.open();
+    toggleHitsound(hitsoundChk.checked);
   });
   upscrollChk.addEventListener('change', () => {
     settings.upscroll = upscrollChk.checked;
@@ -584,9 +810,83 @@ function bindLobbyControls(): void {
   forceSongChk.addEventListener('change', () => {
     settings.forceP1Song = forceSongChk.checked;
   });
+  devModeChk.addEventListener('change', () => {
+    settings.devMode = devModeChk.checked;
+    savePrefs(settings);
+    syncToolbarLabels();
+    if (!settings.devMode) debugPanel?.toggle(false);
+  });
 
-  startBtn.addEventListener('click', () => {
+  // Live Visual Fine-Tuning Controls ([1.3.3])
+  gradRange.addEventListener('input', () => {
+    settings.visual.factionGradIntensity = Number(gradRange.value);
+    savePrefs(settings);
+    syncVisualControls();
+  });
+  layoutSel.addEventListener('change', () => {
+    settings.visual.battleLayout = layoutSel.value as BattleLayoutId;
+    savePrefs(settings);
+    syncVisualControls();
+  });
+  skinSel.addEventListener('change', () => {
+    settings.visual.noteSkin = skinSel.value as NoteSkinId;
+    savePrefs(settings);
+    syncVisualControls();
+  });
+  chamferSel.addEventListener('change', () => {
+    settings.visual.chamferPreset = chamferSel.value as ChamferPreset;
+    savePrefs(settings);
+    syncVisualControls();
+  });
+  document.getElementById('btn-reset-visual')?.addEventListener('click', () => {
+    settings.visual = { ...DEFAULT_VISUAL_TUNING };
+    savePrefs(settings);
+    syncVisualControls();
+  });
+
+  // Modal Open Triggers (both Simulated Battle Lobby and Settings)
+  document.getElementById('btn-open-scroll')?.addEventListener('click', () => scrollModal?.open());
+  document.getElementById('btn-settings-scroll')?.addEventListener('click', () => scrollModal?.open());
+  document.getElementById('btn-open-calibration')?.addEventListener('click', () => calibrationModal?.open());
+  document.getElementById('btn-settings-calib')?.addEventListener('click', () => calibrationModal?.open());
+
+  document.getElementById('btn-start-match')?.addEventListener('click', () => {
     startNewMatch();
+  });
+
+  // Global Keyboard Navigation (Enter on Title, hierarchical Esc outside Match)
+  window.addEventListener('keydown', (e) => {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+    const calibOpen = !document.getElementById('calibration-modal')?.classList.contains('hidden');
+    const scrollOpen = !document.getElementById('scroll-modal')?.classList.contains('hidden');
+    if (calibOpen || scrollOpen) return;
+
+    if (currentScreen === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
+      e.preventDefault();
+      enterFromTitle();
+      return;
+    }
+
+    if (e.code === 'Escape' && currentScreen !== 'match') {
+      const parent = PARENT_SCREEN[currentScreen];
+      if (parent) {
+        e.preventDefault();
+        showScreen(parent);
+      }
+    }
+  });
+
+  window.addEventListener('hashchange', () => {
+    const target = screenFromHash(window.location.hash);
+    if (!target || target === currentScreen) return;
+    if (target === 'match' && !activeEngine) return;
+    if (target === 'results' && !lastMatchResult) return;
+    if (currentScreen === 'match' && target !== 'match') {
+      stopCurrentMatch();
+    }
+    showScreen(target, false);
   });
 }
 
@@ -658,7 +958,6 @@ async function launchEngineWithConfig(params: {
         return;
       }
       try {
-        // decodeAudioData detaches the passed ArrayBuffer, so pass a fresh copy
         const ab = rawBytes.slice().buffer;
         decoded = await ctx.decodeAudioData(ab);
         decodedAudioCache.set(audioKey, decoded);
@@ -669,13 +968,11 @@ async function launchEngineWithConfig(params: {
       }
     }
     activeSongBuffer = decoded;
-    // Extend song duration if audio track is slightly longer than chart tail
     params.song.durationMs = Math.max(params.song.durationMs, Math.ceil(decoded.duration * 1000));
   } else {
     activeSongBuffer = s.synthesizeSong(params.song);
   }
 
-  // Load optional background image
   activeBackgroundImage = null;
   if (params.song.backgroundDataUrl) {
     const cachedBg = bgImageCache.get(params.song.backgroundDataUrl);
@@ -697,11 +994,26 @@ async function launchEngineWithConfig(params: {
         scrollApproachMs: settings.scrollApproachMs,
       });
 
-  const p2BaseProfile = BOT_PROFILES[settings.botDifficulty];
-  const p2Profile = { ...p2BaseProfile, fireStrategy: settings.botStrategy };
-  const p1WatchProfile = settings.watchMode
+  // Route human player cleanly to Left (0 = 1P Blue) or Right (1 = 2P Red)
+  activeMatchPlayerIndex = getPlayerIndexForSide(settings.visual.playerSide);
+  const oppProfile = {
+    ...BOT_PROFILES[settings.botDifficulty],
+    fireStrategy: settings.botStrategy,
+  };
+  const watchProfile = settings.watchMode
     ? { ...BOT_PROFILES.ace, name: t(settings.locale, 'label_autoplay_ai'), fireStrategy: 'adaptive' as const }
     : undefined;
+
+  const humanSetup = {
+    label: settings.watchMode
+      ? t(settings.locale, 'label_autoplay_ai')
+      : t(settings.locale, 'label_player1'),
+    botProfile: watchProfile,
+  };
+  const rivalSetup = {
+    label: oppProfile.name,
+    botProfile: oppProfile,
+  };
 
   activeEngine = new MatchEngine({
     song: params.song,
@@ -710,15 +1022,14 @@ async function launchEngineWithConfig(params: {
     p2PickId: params.p2PickId,
     p1: params.isReplay
       ? { label: t(settings.locale, 'label_replay_p1') }
-      : {
-          label: settings.watchMode
-            ? t(settings.locale, 'label_autoplay_ai')
-            : t(settings.locale, 'label_player1'),
-          botProfile: p1WatchProfile,
-        },
+      : activeMatchPlayerIndex === 0
+      ? humanSetup
+      : rivalSetup,
     p2: params.isReplay
       ? { label: t(settings.locale, 'label_replay_p2') }
-      : { label: p2Profile.name, botProfile: p2Profile },
+      : activeMatchPlayerIndex === 1
+      ? humanSetup
+      : rivalSetup,
     config: activeConfig,
     recordReplay: !params.isReplay,
   });
@@ -743,10 +1054,10 @@ async function launchEngineWithConfig(params: {
   renderer.resize();
 
   if (!debugPanel) {
-    debugPanel = new DebugPanel(matchScreen, settings.locale, {
+    debugPanel = new DebugPanel(screenEls.match, settings.locale, {
       onInjectBurst: (amt) => {
         if (!activeEngine) return;
-        activeEngine.injectDebugAttack(0, amt);
+        activeEngine.injectDebugAttack(activeMatchPlayerIndex, amt);
         if (!settings.muted) {
           synth?.playAttackSent(amt > 10 ? 'overdrive' : amt > 5 ? 'assault' : 'skirmish', 0.4);
         }
@@ -754,10 +1065,10 @@ async function launchEngineWithConfig(params: {
       onToggleWatchMode: () => {
         if (!activeEngine || replayPlaybackEvents) return;
         const snap = activeEngine.getSnapshot();
-        const nextWatch = !snap.players[0].isBot;
+        const nextWatch = !snap.players[activeMatchPlayerIndex].isBot;
         settings.watchMode = nextWatch;
         activeEngine.setPlayerBot(
-          0,
+          activeMatchPlayerIndex,
           nextWatch
             ? { ...BOT_PROFILES.ace, name: t(settings.locale, 'label_autoplay_ai'), fireStrategy: 'adaptive' }
             : undefined,
@@ -810,7 +1121,7 @@ function setHitEffectStyle(style: HitEffectStyle): void {
   if (debugPanel && activeEngine) {
     debugPanel.syncConfig(
       activeConfig,
-      activeEngine.getSnapshot().players[0].isBot,
+      activeEngine.getSnapshot().players[activeMatchPlayerIndex].isBot,
       settings.hitEffectStyle,
       settings.hitsoundEnabled,
     );
@@ -818,24 +1129,25 @@ function setHitEffectStyle(style: HitEffectStyle): void {
 }
 
 function syncScrollSummary(): void {
-  const summaryEl = document.getElementById('lobby-scroll-summary');
-  if (!summaryEl) return;
   const ms = Math.round(settings.scrollApproachMs);
   const spd = approachMsToOsuSpeed(ms).toFixed(1);
-  summaryEl.textContent = t(settings.locale, 'scroll_summary_fmt', { ms, spd });
+  const text = t(settings.locale, 'scroll_summary_fmt', { ms, spd });
+  for (const id of ['lobby-scroll-summary', 'settings-scroll-summary']) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
 }
 
 function syncCalibrationSummary(): void {
-  const summaryEl = document.getElementById('lobby-offset-summary');
-  if (!summaryEl) return;
   const inStr = `${settings.inputOffsetMs >= 0 ? '+' : ''}${settings.inputOffsetMs}`;
   const hsStr = settings.hitsoundEnabled
     ? `${settings.hitsoundOffsetMs}ms`
     : t(settings.locale, 'calib_hitsound_off_badge');
-  summaryEl.textContent = t(settings.locale, 'calib_summary_fmt', {
-    in: inStr,
-    hs: hsStr,
-  });
+  const text = t(settings.locale, 'calib_summary_fmt', { in: inStr, hs: hsStr });
+  for (const id of ['lobby-offset-summary', 'settings-offset-summary']) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
 }
 
 function toggleHitsound(forced?: boolean): void {
@@ -849,7 +1161,7 @@ function toggleHitsound(forced?: boolean): void {
   if (debugPanel && activeEngine) {
     debugPanel.syncConfig(
       activeConfig,
-      activeEngine.getSnapshot().players[0].isBot,
+      activeEngine.getSnapshot().players[activeMatchPlayerIndex].isBot,
       settings.hitEffectStyle,
       settings.hitsoundEnabled,
     );
@@ -862,7 +1174,6 @@ function gameLoop(): void {
   if (!clock.isPaused()) {
     const songTimeMs = clock.getSongTimeMs();
 
-    // Feed recorded replay events if in Replay mode
     if (replayPlaybackEvents) {
       while (replayCursor < replayPlaybackEvents.length && replayPlaybackEvents[replayCursor].timeMs <= songTimeMs) {
         const ev = replayPlaybackEvents[replayCursor++];
@@ -878,32 +1189,30 @@ function gameLoop(): void {
 
     activeEngine.step(songTimeMs);
     const snapshot = activeEngine.getSnapshot();
+    const yIdx = activeMatchPlayerIndex;
 
-    // Trigger hitsounds for Watch AI / Replay / Hold completes / Hold breaks (per-note ID deduplicated)
     if (settings.hitsoundEnabled && synth) {
-      for (const popup of snapshot.players[0].recentPopups) {
+      for (const popup of snapshot.players[yIdx].recentPopups) {
         if (!playedHitsoundIds.has(popup.id)) {
           playedHitsoundIds.add(popup.id);
           synth.playHitSound(popup, 0.62, settings.hitsoundOffsetMs);
         }
       }
       if (playedHitsoundIds.size > 128) {
-        // Keep bounded memory
         const oldest = playedHitsoundIds.values().next().value;
         if (oldest !== undefined) playedHitsoundIds.delete(oldest);
       }
     }
 
-    // Combat SFX (controlled independently by Music/Combat mute)
     if (!settings.muted && synth) {
       for (const ef of snapshot.effects) {
         if (ef.id > lastSeenEffectId) {
           lastSeenEffectId = ef.id;
           if (ef.type === 'attack_sent') {
-            synth.playAttackSent(ef.tier ?? 'skirmish', ef.playerIndex === 0 ? 0.45 : 0.3);
-          } else if (ef.type === 'attack_canceled' && ef.playerIndex === 0) {
+            synth.playAttackSent(ef.tier ?? 'skirmish', ef.playerIndex === yIdx ? 0.45 : 0.3);
+          } else if (ef.type === 'attack_canceled' && ef.playerIndex === yIdx) {
             synth.playSfx('cancel', 0.42);
-          } else if (ef.type === 'junk_spawned' && ef.playerIndex === 0) {
+          } else if (ef.type === 'junk_spawned' && ef.playerIndex === yIdx) {
             synth.playSfx('junk_lock', 0.38);
           }
         }
@@ -918,6 +1227,8 @@ function gameLoop(): void {
       locale: settings.locale,
       hitEffectStyle: settings.hitEffectStyle,
       backgroundImage: activeBackgroundImage,
+      visualTuning: settings.visual,
+      interactiveYou: !settings.watchMode && !replayPlaybackEvents,
     });
     debugPanel?.update(snapshot, activeConfig);
 
@@ -960,11 +1271,12 @@ function renderResultsBody(result: MatchResult): void {
   const sub = document.getElementById('res-winner-sub') as HTMLElement;
   const gridEl = document.getElementById('res-grid') as HTMLElement;
   const loc = settings.locale;
+  const yIdx = activeMatchPlayerIndex;
 
-  if (result.winner === 0) {
+  if (result.winner === yIdx) {
     banner.textContent = t(loc, 'res_victory');
     banner.className = 'res-banner win';
-  } else if (result.winner === 1) {
+  } else if (result.winner === (1 - yIdx)) {
     banner.textContent = t(loc, 'res_defeat');
     banner.className = 'res-banner lose';
   } else {
@@ -979,15 +1291,28 @@ function renderResultsBody(result: MatchResult): void {
     viol: result.telemetry.auditViolations,
   });
 
-  const renderCol = (idx: 0 | 1, title: string) => {
+  const renderCol = (idx: 0 | 1) => {
     const s = result.scores[idx];
     const tStats = result.telemetry.players[idx];
+    const isYou = idx === yIdx;
+    const isBlue = idx === 0;
+    const factionLabel = isBlue ? t(loc, 'res_blue_1p') : t(loc, 'res_red_2p');
+    const title = isYou
+      ? (settings.watchMode ? t(loc, 'res_p1_auto') : t(loc, 'res_p1_you'))
+      : t(loc, 'res_opponent', { name: BOT_PROFILES[settings.botDifficulty].name });
     const junkCleared = s.junkPerfect + s.junkGreat;
     const junkClearPct = s.junkReceived === 0 ? '100.0%' : `${((junkCleared / s.junkReceived) * 100).toFixed(1)}%`;
+
     return `
-      <div class="res-card ${result.winner === idx ? 'winner-card' : ''}">
-        <h3>${title}</h3>
-        <div class="res-big-score">${s.matchScore.toFixed(2)}%</div>
+      <div class="f1-panel f1-reticle ${isBlue ? 'f1-blue' : 'f1-red'} res-card">
+        <div class="res-card-head">
+          <div>
+            <div class="mono-tag ${isBlue ? 'text-blue' : 'text-red'}">${factionLabel}</div>
+            <h3>${title}</h3>
+          </div>
+          ${isYou ? `<span class="brand-tag">${t(loc, 'hud_you')}</span>` : ''}
+        </div>
+        <div class="res-big-score ${isBlue ? 'text-blue' : 'text-red'}">${s.matchScore.toFixed(2)}%</div>
         <div class="res-rows">
           <div><span>${t(loc, 'res_row_orig_score')}</span><strong>${s.chartScore.toFixed(2)}%</strong></div>
           <div><span>${t(loc, 'res_row_ex')}</span><strong>${s.exPrecision.toFixed(1)}%</strong></div>
@@ -1004,9 +1329,7 @@ function renderResultsBody(result: MatchResult): void {
     `;
   };
 
-  gridEl.innerHTML =
-    renderCol(0, settings.watchMode ? t(loc, 'res_p1_auto') : t(loc, 'res_p1_you')) +
-    renderCol(1, t(loc, 'res_opponent', { name: BOT_PROFILES[settings.botDifficulty].name }));
+  gridEl.innerHTML = renderCol(0) + renderCol(1);
 }
 
 function showResults(result: MatchResult): void {
@@ -1030,6 +1353,8 @@ function init(): void {
       hitsoundEnabled: settings.hitsoundEnabled,
       scrollApproachMs: settings.scrollApproachMs,
       upscroll: settings.upscroll,
+      noteSkin: settings.visual.noteSkin,
+      playerSide: settings.visual.playerSide,
     }),
     onChangeInputOffset: (nextMs) => {
       settings.inputOffsetMs = nextMs;
@@ -1056,6 +1381,8 @@ function init(): void {
       upscroll: settings.upscroll,
       hitsoundEnabled: settings.hitsoundEnabled,
       hitsoundOffsetMs: settings.hitsoundOffsetMs,
+      noteSkin: settings.visual.noteSkin,
+      playerSide: settings.visual.playerSide,
     }),
     onChangeScrollApproachMs: (nextMs) => {
       settings.scrollApproachMs = nextMs;
@@ -1072,14 +1399,13 @@ function init(): void {
     },
   });
 
-  bindLobbyControls();
+  bindTreeAndControls();
   setLocale(settings.locale);
 
   inputManager = new InputManager({
     onLaneDown: (lane: Lane, ts: number) => {
       if (!activeEngine || !clock || clock.isPaused() || settings.watchMode) return;
-      const popup = activeEngine.handleInputDown(0, lane, clock.eventToSongTimeMs(ts));
-      // Immediate zero-frame-delay (or calibrated delay) hitsound on physical key press
+      const popup = activeEngine.handleInputDown(activeMatchPlayerIndex, lane, clock.eventToSongTimeMs(ts));
       if (popup && settings.hitsoundEnabled && synth) {
         playedHitsoundIds.add(popup.id);
         synth.playHitSound(popup, 0.65, settings.hitsoundOffsetMs);
@@ -1087,20 +1413,24 @@ function init(): void {
     },
     onLaneUp: (lane: Lane, ts: number) => {
       if (!activeEngine || !clock || clock.isPaused() || settings.watchMode) return;
-      activeEngine.handleInputUp(0, lane, clock.eventToSongTimeMs(ts));
+      activeEngine.handleInputUp(activeMatchPlayerIndex, lane, clock.eventToSongTimeMs(ts));
     },
     onFire: (ts: number) => {
       if (!activeEngine || !clock || clock.isPaused() || settings.watchMode) return;
-      activeEngine.triggerFire(0, clock.eventToSongTimeMs(ts));
+      activeEngine.triggerFire(activeMatchPlayerIndex, clock.eventToSongTimeMs(ts));
     },
     onTogglePause: () => togglePause(),
-    onToggleDebug: () => debugPanel?.toggle(),
+    onToggleDebug: () => {
+      if (settings.devMode) debugPanel?.toggle();
+    },
   });
   inputManager.attach();
 
   // Match toolbar buttons
   document.getElementById('btn-pause')?.addEventListener('click', () => togglePause());
-  document.getElementById('btn-debug')?.addEventListener('click', () => debugPanel?.toggle());
+  document.getElementById('btn-debug')?.addEventListener('click', () => {
+    if (settings.devMode) debugPanel?.toggle();
+  });
   document.getElementById('btn-hitsound')?.addEventListener('click', () => toggleHitsound());
   document.getElementById('btn-hitfx')?.addEventListener('click', () => {
     setHitEffectStyle(settings.hitEffectStyle === 'enhanced' ? 'classic' : 'enhanced');
@@ -1117,12 +1447,8 @@ function init(): void {
 
   // Pause modal buttons
   document.getElementById('btn-resume')?.addEventListener('click', () => togglePause());
-  document.getElementById('btn-pause-scroll')?.addEventListener('click', () => {
-    scrollModal?.open();
-  });
-  document.getElementById('btn-pause-calibration')?.addEventListener('click', () => {
-    calibrationModal?.open();
-  });
+  document.getElementById('btn-pause-scroll')?.addEventListener('click', () => scrollModal?.open());
+  document.getElementById('btn-pause-calibration')?.addEventListener('click', () => calibrationModal?.open());
   document.getElementById('btn-restart')?.addEventListener('click', () => {
     if (activeSong) {
       activeMatchBannerMode = { type: 'locked', songId: activeSong.id };
@@ -1148,7 +1474,13 @@ function init(): void {
   document.getElementById('btn-rematch')?.addEventListener('click', () => startNewMatch());
   document.getElementById('btn-back-lobby')?.addEventListener('click', () => showScreen('lobby'));
 
-  showScreen('lobby');
+  // Resolve initial route (default Title Screen per UI_ARCHITECTURE.md)
+  const initialHashScreen = screenFromHash(window.location.hash);
+  const safeInitial: ScreenId =
+    initialHashScreen && initialHashScreen !== 'match' && initialHashScreen !== 'results'
+      ? initialHashScreen
+      : 'title';
+  showScreen(safeInitial);
   restorePersistedOszPacks();
 }
 

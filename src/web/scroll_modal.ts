@@ -1,7 +1,17 @@
 import type { Lane } from '../core/types.ts';
+import {
+  drawAtomicHoldBody,
+  drawAtomicNoteHead,
+  drawAtomicReceptors,
+} from './atomic_painters.ts';
 import type { AudioClock } from './audio_clock.ts';
 import type { ProceduralAudioSynth } from './audio_synth.ts';
 import { type Locale, t } from './i18n.ts';
+import {
+  MASTER_THEME_TOKENS,
+  type NoteSkinId,
+  type PlayerSide,
+} from './visual_theme.ts';
 
 export interface ScrollModalState {
   locale: Locale;
@@ -9,6 +19,8 @@ export interface ScrollModalState {
   upscroll: boolean;
   hitsoundEnabled: boolean;
   hitsoundOffsetMs: number;
+  noteSkin?: NoteSkinId;
+  playerSide?: PlayerSide;
 }
 
 export interface ScrollModalCallbacks {
@@ -562,23 +574,27 @@ export class ScrollSpeedModal {
       ctx.stroke();
     }
 
-    // Judgement line & receptors
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
-    ctx.fillRect(padX, judgeY - 1.5, highW, 3);
-    const noteH = 12;
-    for (let lane = 0; lane < 4; lane++) {
-      const rx = padX + lane * laneW + 3;
-      const rw = laneW - 6;
-      ctx.fillStyle = this.heldLanes[lane] ? 'rgba(56, 189, 248, 0.5)' : 'rgba(30, 41, 59, 0.75)';
-      ctx.strokeStyle = this.heldLanes[lane] ? '#38bdf8' : 'rgba(148, 163, 184, 0.45)';
-      ctx.lineWidth = 1.5;
-      this.roundRect(rx, judgeY - noteH / 2, rw, noteH, 3, true, true);
+    const noteSkin: NoteSkinId = st.noteSkin ?? 'n1_prism';
+    const factionCol = st.playerSide === 'right'
+      ? MASTER_THEME_TOKENS.colors.red2P
+      : MASTER_THEME_TOKENS.colors.blue1P;
+    const noteH = 13;
 
-      ctx.font = '700 10px Inter, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = this.heldLanes[lane] ? '#38bdf8' : '#64748b';
-      ctx.fillText(KEY_LABELS[lane], padX + lane * laneW + laneW / 2, judgeY + (st.upscroll ? -12 : 21));
-    }
+    // Judgement line & atomic receptors
+    drawAtomicReceptors(
+      ctx,
+      noteSkin,
+      padX,
+      laneW,
+      judgeY,
+      noteH,
+      this.heldLanes,
+      factionCol,
+      false,
+      st.upscroll,
+      true,
+      4,
+    );
 
     // Auto-expire overheld preview LNs past endMs + 190ms
     for (let lane = 0; lane < 4; lane++) {
@@ -590,7 +606,7 @@ export class ScrollSpeedModal {
           lane: lane as Lane,
           startPerfMs: nowPerf,
           durationMs: 185,
-          color: '#f43f5e',
+          color: '#ff3355',
         });
       }
     }
@@ -621,11 +637,7 @@ export class ScrollSpeedModal {
           if (validBody) {
             const bodyTop = Math.min(ny, tailY);
             const bodyBot = Math.max(ny, tailY);
-            ctx.fillStyle = isOuter ? 'rgba(248, 250, 252, 0.34)' : 'rgba(56, 189, 248, 0.40)';
-            ctx.fillRect(nx + 3, bodyTop, nw - 6, bodyBot - bodyTop);
-            ctx.strokeStyle = isOuter ? '#e2e8f0' : '#38bdf8';
-            ctx.lineWidth = 1.2;
-            ctx.strokeRect(nx + 3, bodyTop, nw - 6, bodyBot - bodyTop);
+            drawAtomicHoldBody(ctx, noteSkin, nx, nw, bodyTop, bodyBot, isOuter, Boolean(p.isJunk), false);
           }
         }
 
@@ -634,16 +646,8 @@ export class ScrollSpeedModal {
           ctx.strokeStyle = '#fef08a';
           ctx.lineWidth = 1.5;
           this.roundRect(nx, ny - noteH / 2, nw, noteH, 3, true, true);
-        } else if (p.isJunk) {
-          ctx.fillStyle = '#f97316';
-          ctx.strokeStyle = '#fef08a';
-          ctx.lineWidth = 1.5;
-          this.roundRect(nx, ny - noteH / 2, nw, noteH, 3, true, true);
         } else {
-          ctx.fillStyle = isOuter ? '#ffffff' : '#38bdf8';
-          ctx.strokeStyle = isOuter ? '#cbd5e1' : '#0284c7';
-          ctx.lineWidth = 1.2;
-          this.roundRect(nx, ny - noteH / 2, nw, noteH, 3, true, true);
+          drawAtomicNoteHead(ctx, noteSkin, nx, ny, nw, noteH, isOuter, Boolean(p.isJunk), false);
         }
       }
     }
@@ -687,9 +691,9 @@ export class ScrollSpeedModal {
 
     ctx.restore();
 
-    // Outer border
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
-    ctx.lineWidth = 1.5;
+    // Outer border (faction-tinted)
+    ctx.strokeStyle = factionCol;
+    ctx.lineWidth = 1.6;
     ctx.strokeRect(padX, topY, highW, highH);
   }
 

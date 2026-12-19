@@ -5295,6 +5295,441 @@ var ProceduralAudioSynth = class {
   }
 };
 
+// src/web/visual_theme.ts
+var MASTER_THEME_TOKENS = {
+  fontUi: '"Avenir Next", "SF Pro Display", "Segoe UI", system-ui, -apple-system, sans-serif',
+  fontMono: '"JetBrains Mono", "SF Mono", "Cascadia Mono", ui-monospace, monospace',
+  colors: {
+    bg: "#080b0f",
+    top: "#101620",
+    panel: "#131a26",
+    panelRgba: "rgba(19, 26, 38, 0.94)",
+    panelHi: "#1a2333",
+    well: "#0b1018",
+    laneBgHex: "#05070a",
+    volt: "#d4ff33",
+    voltInk: "#080b0f",
+    voltBorder: "rgba(212, 255, 51, 0.58)",
+    voltSoft: "rgba(212, 255, 51, 0.14)",
+    border: "rgba(148, 163, 184, 0.30)",
+    text: "#f8fafc",
+    muted: "#96a4b8",
+    blue1P: "#38bdf8",
+    blue1PDeep: "#0ea5e9",
+    blue1PRgb: "14, 165, 233",
+    blue1PLightRgb: "56, 189, 248",
+    red2P: "#ff3355",
+    red2PDeep: "#f43f5e",
+    red2PRgb: "244, 63, 94",
+    red2PLightRgb: "255, 51, 85",
+    junk: "#ff7a1a",
+    cutoff: "#fbbf24"
+  },
+  arenaV3: {
+    topBarH: 56,
+    crestH: 24,
+    towerWidthRatio: 0.19,
+    towerMinW: 138,
+    towerMaxW: 204,
+    primaryHighwayMaxW: 324,
+    secondaryHighwayMaxW: 248,
+    youEdgeBaseAlpha: 0.35,
+    rivalEdgeBaseAlpha: 0.155
+  }
+};
+var DEFAULT_VISUAL_TUNING = {
+  playerSide: "left",
+  factionGradIntensity: 100,
+  battleLayout: "v3_clash",
+  noteSkin: "n1_prism",
+  chamferPreset: "standard",
+  highwayDimAlpha: 0.94
+};
+function clamp7(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+function sanitizeVisualTuning(raw) {
+  if (!raw || typeof raw !== "object") {
+    return {
+      ...DEFAULT_VISUAL_TUNING
+    };
+  }
+  const playerSide = raw.playerSide === "right" ? "right" : "left";
+  const battleLayout = raw.battleLayout === "v0_classic" ? "v0_classic" : "v3_clash";
+  const noteSkin = raw.noteSkin === "classic_bar" ? "classic_bar" : "n1_prism";
+  const chamferPreset = raw.chamferPreset === "soft" || raw.chamferPreset === "sharp_rect" ? raw.chamferPreset : "standard";
+  const gradRaw = typeof raw.factionGradIntensity === "number" && Number.isFinite(raw.factionGradIntensity) ? raw.factionGradIntensity : DEFAULT_VISUAL_TUNING.factionGradIntensity;
+  const dimRaw = typeof raw.highwayDimAlpha === "number" && Number.isFinite(raw.highwayDimAlpha) ? raw.highwayDimAlpha : DEFAULT_VISUAL_TUNING.highwayDimAlpha;
+  return {
+    playerSide,
+    factionGradIntensity: Math.round(clamp7(gradRaw, 0, 150)),
+    battleLayout,
+    noteSkin,
+    chamferPreset,
+    highwayDimAlpha: Math.round(clamp7(dimRaw, 0.7, 0.98) * 100) / 100
+  };
+}
+function resolveChamferMetrics(preset) {
+  switch (preset) {
+    case "soft":
+      return {
+        panelCutPx: 8,
+        btnCutPx: 6,
+        bladeSkewDeg: -3.5,
+        cutScale: 0.62
+      };
+    case "sharp_rect":
+      return {
+        panelCutPx: 0,
+        btnCutPx: 0,
+        bladeSkewDeg: 0,
+        cutScale: 0
+      };
+    case "standard":
+    default:
+      return {
+        panelCutPx: 13,
+        btnCutPx: 10,
+        bladeSkewDeg: -6,
+        cutScale: 1
+      };
+  }
+}
+function getPlayerIndexForSide(side) {
+  return side === "right" ? 1 : 0;
+}
+function applyVisualThemeToDocument(tuning, targetEl) {
+  const docEl = typeof document !== "undefined" ? document.documentElement : null;
+  if (!docEl) return;
+  const chamfer = resolveChamferMetrics(tuning.chamferPreset);
+  docEl.style.setProperty("--br-cut", `${chamfer.panelCutPx}px`);
+  docEl.style.setProperty("--br-btn-cut", `${chamfer.btnCutPx}px`);
+  docEl.style.setProperty("--br-blade-skew", `${chamfer.bladeSkewDeg}deg`);
+  docEl.style.setProperty("--br-blade-unskew", `${-chamfer.bladeSkewDeg}deg`);
+  docEl.style.setProperty("--br-grad-scale", (tuning.factionGradIntensity / 100).toFixed(2));
+  docEl.style.setProperty("--br-lane-alpha", tuning.highwayDimAlpha.toFixed(2));
+  const root = targetEl ?? document.getElementById("app") ?? docEl;
+  root.setAttribute("data-player-side", tuning.playerSide);
+  root.setAttribute("data-chamfer", tuning.chamferPreset);
+}
+
+// src/web/atomic_painters.ts
+var C = MASTER_THEME_TOKENS.colors;
+var KEY_LABELS = [
+  "D",
+  "F",
+  "J",
+  "K"
+];
+function drawDiamond(ctx, cx, cy, r, fill, stroke) {
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - r);
+  ctx.lineTo(cx + r, cy);
+  ctx.lineTo(cx, cy + r);
+  ctx.lineTo(cx - r, cy);
+  ctx.closePath();
+  if (fill) ctx.fill();
+  if (stroke) ctx.stroke();
+}
+function drawF1ArmorFrame(ctx, x, y, w, h, opts = {}) {
+  const accent = opts.accent ?? C.volt;
+  const border = opts.border ?? C.voltBorder;
+  const fill = opts.fill ?? C.panelRgba;
+  const rawCut = opts.cutPx ?? 13;
+  const c = rawCut > 0 ? Math.min(rawCut, w * 0.16, h * 0.16) : 0;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + w - c, y);
+  ctx.lineTo(x + w, y + c);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x + c, y + h);
+  ctx.lineTo(x, y + h - c);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = border;
+  ctx.lineWidth = opts.lineWidth ?? 1.5;
+  ctx.stroke();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x + 2, y + 1);
+  ctx.lineTo(x + Math.min(48, w * 0.36), y + 1);
+  if (opts.reticles !== false) {
+    ctx.moveTo(x - 4, y + 9);
+    ctx.lineTo(x - 4, y - 4);
+    ctx.lineTo(x + 9, y - 4);
+    ctx.moveTo(x + w + 4, y + h - 9);
+    ctx.lineTo(x + w + 4, y + h + 4);
+    ctx.lineTo(x + w - 9, y + h + 4);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+function drawF1SlantedGaugeCells(ctx, x, y, w, h, filled, total, baseCol, slantDir = 1, cutScale = 1) {
+  ctx.save();
+  const emptyCol = "rgba(148, 163, 184, 0.14)";
+  const tilt = 2.2 * slantDir * cutScale;
+  for (let i = 0; i < total; i++) {
+    const isOn = i < filled;
+    const col = isOn ? i >= 10 ? C.red2P : i >= 5 ? "#fb923c" : baseCol : emptyCol;
+    const step = h / total;
+    const cy = y + h - (i + 1) * step + 1.5;
+    const ch = Math.max(3, step - 3);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(x, cy + tilt);
+    ctx.lineTo(x + w, cy - tilt);
+    ctx.lineTo(x + w, cy + ch - tilt);
+    ctx.lineTo(x, cy + ch + tilt);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+function drawAtomicHoldBody(ctx, skin, nx, nw, top, bot, isOuter, isJunk, isMini, isBroken = false) {
+  const h = bot - top;
+  if (h <= 2) return;
+  const rimCol = isJunk ? "#fef08a" : isOuter ? "#e2e8f0" : "#7dd3fc";
+  const fillAlpha = isJunk ? "rgba(255, 122, 26, 0.34)" : isOuter ? "rgba(248, 250, 252, 0.24)" : "rgba(56, 189, 248, 0.30)";
+  const pad = isMini ? 2 : 5;
+  const bx = nx + pad;
+  const bw = Math.max(4, nw - pad * 2);
+  ctx.save();
+  if (isBroken) ctx.globalAlpha = 0.35;
+  if (skin === "classic_bar") {
+    ctx.fillStyle = fillAlpha;
+    ctx.fillRect(bx, top, bw, h);
+    ctx.strokeStyle = rimCol;
+    ctx.lineWidth = isMini ? 1 : 1.5;
+    ctx.strokeRect(bx, top, bw, h);
+    ctx.fillStyle = rimCol;
+    ctx.fillRect(bx - 1, top - 2, bw + 2, 4);
+    ctx.restore();
+    return;
+  }
+  ctx.fillStyle = fillAlpha;
+  ctx.fillRect(bx, top, bw, h);
+  ctx.fillStyle = rimCol;
+  ctx.fillRect(bx, top, 2.2, h);
+  ctx.fillRect(bx + bw - 2.2, top, 2.2, h);
+  if (!isMini && h > 16) {
+    ctx.strokeStyle = rimCol;
+    ctx.globalAlpha = isBroken ? 0.2 : 0.48;
+    ctx.lineWidth = 1.25;
+    for (let cy = top + 14; cy < bot - 10; cy += 18) {
+      ctx.beginPath();
+      ctx.moveTo(bx + 5, cy - 4);
+      ctx.lineTo(bx + bw / 2, cy + 2);
+      ctx.lineTo(bx + bw - 5, cy - 4);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = isBroken ? 0.35 : 1;
+  }
+  ctx.fillStyle = rimCol;
+  drawDiamond(ctx, bx + bw / 2, top, isMini ? 3 : 5.5, true, false);
+  ctx.restore();
+}
+function drawAtomicNoteHead(ctx, skin, nx, ny, nw, nh, isOuter, isJunk, isMini) {
+  const y0 = ny - nh / 2;
+  ctx.save();
+  const g = ctx.createLinearGradient(nx, y0, nx, y0 + nh);
+  if (isJunk) {
+    g.addColorStop(0, "#ffb800");
+    g.addColorStop(0.5, "#ff5c1a");
+    g.addColorStop(1, "#991b1b");
+  } else if (isOuter) {
+    g.addColorStop(0, "#ffffff");
+    g.addColorStop(0.55, "#e2e8f0");
+    g.addColorStop(1, "#94a3b8");
+  } else {
+    g.addColorStop(0, "#bae6fd");
+    g.addColorStop(0.5, "#38bdf8");
+    g.addColorStop(1, "#0369a1");
+  }
+  if (skin === "classic_bar") {
+    const r = Math.min(4, nh / 2);
+    ctx.beginPath();
+    ctx.moveTo(nx + r, y0);
+    ctx.lineTo(nx + nw - r, y0);
+    ctx.quadraticCurveTo(nx + nw, y0, nx + nw, y0 + r);
+    ctx.lineTo(nx + nw, y0 + nh - r);
+    ctx.quadraticCurveTo(nx + nw, y0 + nh, nx + nw - r, y0 + nh);
+    ctx.lineTo(nx + r, y0 + nh);
+    ctx.quadraticCurveTo(nx, y0 + nh, nx, y0 + nh - r);
+    ctx.lineTo(nx, y0 + r);
+    ctx.quadraticCurveTo(nx, y0, nx + r, y0);
+    ctx.closePath();
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = isJunk ? "#fef08a" : isOuter ? "#ffffff" : "#e0f2fe";
+    ctx.lineWidth = isMini ? 1 : 1.5;
+    ctx.stroke();
+    if (!isMini && isJunk) {
+      ctx.fillStyle = "#450a0a";
+      ctx.fillRect(nx + nw * 0.25, ny - 2, nw * 0.5, 4);
+    }
+    ctx.restore();
+    return;
+  }
+  const cut = Math.min(nh * 0.42, nw * 0.16);
+  ctx.beginPath();
+  ctx.moveTo(nx + cut, y0);
+  ctx.lineTo(nx + nw - cut, y0);
+  ctx.lineTo(nx + nw, ny);
+  ctx.lineTo(nx + nw - cut, y0 + nh);
+  ctx.lineTo(nx + cut, y0 + nh);
+  ctx.lineTo(nx, ny);
+  ctx.closePath();
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.strokeStyle = isJunk ? "#fef08a" : isOuter ? "#ffffff" : "#e0f2fe";
+  ctx.lineWidth = isMini ? 1 : 1.5;
+  ctx.stroke();
+  if (!isMini) {
+    if (isJunk) {
+      ctx.fillStyle = "#450a0a";
+      ctx.fillRect(nx + nw * 0.24, ny - 2, nw * 0.18, 4);
+      ctx.fillRect(nx + nw * 0.58, ny - 2, nw * 0.18, 4);
+    } else {
+      ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+      ctx.fillRect(nx + cut + 4, y0 + 2.5, Math.max(4, nw - cut * 2 - 8), 3);
+    }
+  }
+  ctx.restore();
+}
+function drawAtomicReceptors(ctx, skin, x, laneW, judgeY, nh, heldLanes, factionCol, isMini, upscroll, showKeycaps, laneCount = 4) {
+  ctx.save();
+  const w = laneW * laneCount;
+  ctx.fillStyle = "rgba(248, 250, 252, 0.58)";
+  ctx.fillRect(x, judgeY - 1.5, w, 3);
+  const isRed = factionCol === C.red2P;
+  const heldFill = isRed ? "rgba(255, 51, 85, 0.44)" : "rgba(56, 189, 248, 0.44)";
+  for (let l = 0; l < laneCount; l++) {
+    const held = heldLanes[l] ?? false;
+    const rx = x + l * laneW + (isMini ? 2 : 5);
+    const rw = laneW - (isMini ? 4 : 10);
+    const cx = x + l * laneW + laneW / 2;
+    if (skin === "classic_bar") {
+      const r = isMini ? 2 : 4;
+      const y0 = judgeY - nh / 2;
+      ctx.beginPath();
+      ctx.moveTo(rx + r, y0);
+      ctx.lineTo(rx + rw - r, y0);
+      ctx.quadraticCurveTo(rx + rw, y0, rx + rw, y0 + r);
+      ctx.lineTo(rx + rw, y0 + nh - r);
+      ctx.quadraticCurveTo(rx + rw, y0 + nh, rx + rw - r, y0 + nh);
+      ctx.lineTo(rx + r, y0 + nh);
+      ctx.quadraticCurveTo(rx, y0 + nh, rx, y0 + nh - r);
+      ctx.lineTo(rx, y0 + r);
+      ctx.quadraticCurveTo(rx, y0, rx + r, y0);
+      ctx.closePath();
+    } else {
+      const c = isMini ? 3 : 6;
+      ctx.beginPath();
+      ctx.moveTo(rx + c, judgeY - nh / 2);
+      ctx.lineTo(rx + rw - c, judgeY - nh / 2);
+      ctx.lineTo(rx + rw, judgeY);
+      ctx.lineTo(rx + rw - c, judgeY + nh / 2);
+      ctx.lineTo(rx + c, judgeY + nh / 2);
+      ctx.lineTo(rx, judgeY);
+      ctx.closePath();
+    }
+    ctx.fillStyle = held ? heldFill : "rgba(15, 23, 42, 0.78)";
+    ctx.fill();
+    ctx.strokeStyle = held ? C.volt : "rgba(148, 163, 184, 0.56)";
+    ctx.lineWidth = held ? 2 : 1.4;
+    ctx.stroke();
+    if (!isMini && showKeycaps && l < KEY_LABELS.length) {
+      const ky = upscroll ? judgeY - nh / 2 - 14 : judgeY + nh / 2 + 18;
+      ctx.font = `800 11px ${MASTER_THEME_TOKENS.fontMono}`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = held ? C.volt : C.muted;
+      ctx.fillText(KEY_LABELS[l], cx, ky);
+    }
+  }
+  ctx.restore();
+}
+function drawFactionStageBackdrop(ctx, w, h, opts) {
+  const scale = opts.gradIntensity / 100;
+  const isLeftYou = opts.playerSide === "left";
+  const pulse = 0.5 + 0.5 * Math.sin(opts.timeMs * 42e-4);
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(0, 0, w, h);
+  if (opts.backgroundImage && opts.backgroundImage.complete && opts.backgroundImage.naturalWidth > 0) {
+    const iw = opts.backgroundImage.naturalWidth;
+    const ih = opts.backgroundImage.naturalHeight;
+    const imgScale = Math.max(w / iw, h / ih);
+    const dw = iw * imgScale;
+    const dh = ih * imgScale;
+    ctx.save();
+    ctx.globalAlpha = 0.2;
+    ctx.drawImage(opts.backgroundImage, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    ctx.restore();
+    ctx.fillStyle = "rgba(8, 11, 15, 0.72)";
+    ctx.fillRect(0, 0, w, h);
+  }
+  const ctr = ctx.createRadialGradient(w / 2, h * 0.5, 12, w / 2, h * 0.5, w * 0.28);
+  ctr.addColorStop(0, "rgba(212, 255, 51, 0.055)");
+  ctr.addColorStop(1, "rgba(212, 255, 51, 0)");
+  ctx.fillStyle = ctr;
+  ctx.fillRect(0, 0, w, h);
+  if (scale > 0.01) {
+    const blueBase = (isLeftYou ? MASTER_THEME_TOKENS.arenaV3.youEdgeBaseAlpha + (opts.p0AttackBank >= 6 ? 0.06 * pulse : 0.025 * pulse) : MASTER_THEME_TOKENS.arenaV3.rivalEdgeBaseAlpha) * scale;
+    const blueSpan = isLeftYou ? w * 0.44 : w * 0.35;
+    const lg = ctx.createLinearGradient(0, 0, blueSpan, 0);
+    lg.addColorStop(0, `rgba(${C.blue1PRgb}, ${Math.min(0.62, blueBase)})`);
+    lg.addColorStop(0.32, `rgba(${C.blue1PLightRgb}, ${Math.min(0.34, blueBase * 0.52)})`);
+    lg.addColorStop(0.7, `rgba(${C.blue1PRgb}, ${Math.min(0.14, blueBase * 0.16)})`);
+    lg.addColorStop(1, `rgba(${C.blue1PRgb}, 0)`);
+    ctx.fillStyle = lg;
+    ctx.fillRect(0, 0, blueSpan, h);
+    if (isLeftYou) {
+      const lRad = ctx.createRadialGradient(0, h * 0.54, 10, 0, h * 0.54, w * 0.36);
+      lRad.addColorStop(0, `rgba(${C.blue1PLightRgb}, ${Math.min(0.45, 0.24 * scale)})`);
+      lRad.addColorStop(1, `rgba(${C.blue1PLightRgb}, 0)`);
+      ctx.fillStyle = lRad;
+      ctx.fillRect(0, 0, w * 0.45, h);
+    }
+    const redBase = (!isLeftYou ? MASTER_THEME_TOKENS.arenaV3.youEdgeBaseAlpha + (opts.p1AttackBank >= 6 ? 0.06 * pulse : 0.025 * pulse) : MASTER_THEME_TOKENS.arenaV3.rivalEdgeBaseAlpha) * scale;
+    const redSpan = !isLeftYou ? w * 0.44 : w * 0.35;
+    const rg = ctx.createLinearGradient(w, 0, w - redSpan, 0);
+    rg.addColorStop(0, `rgba(${C.red2PRgb}, ${Math.min(0.62, redBase)})`);
+    rg.addColorStop(0.32, `rgba(${C.red2PLightRgb}, ${Math.min(0.34, redBase * 0.52)})`);
+    rg.addColorStop(0.7, `rgba(${C.red2PRgb}, ${Math.min(0.14, redBase * 0.16)})`);
+    rg.addColorStop(1, `rgba(${C.red2PRgb}, 0)`);
+    ctx.fillStyle = rg;
+    ctx.fillRect(w - redSpan, 0, redSpan, h);
+    if (!isLeftYou) {
+      const rRad = ctx.createRadialGradient(w, h * 0.54, 10, w, h * 0.54, w * 0.36);
+      rRad.addColorStop(0, `rgba(${C.red2PLightRgb}, ${Math.min(0.45, 0.24 * scale)})`);
+      rRad.addColorStop(1, `rgba(${C.red2PLightRgb}, 0)`);
+      ctx.fillStyle = rRad;
+      ctx.fillRect(w * 0.55, 0, w * 0.45, h);
+    }
+  }
+  ctx.save();
+  ctx.fillStyle = isLeftYou ? C.blue1P : "rgba(56, 189, 248, 0.35)";
+  ctx.fillRect(0, opts.topBarH, isLeftYou ? 4.5 : 1.5, Math.max(0, h - opts.topBarH));
+  ctx.fillStyle = !isLeftYou ? C.red2P : "rgba(255, 51, 85, 0.35)";
+  const rightW = !isLeftYou ? 4.5 : 1.5;
+  ctx.fillRect(w - rightW, opts.topBarH, rightW, Math.max(0, h - opts.topBarH));
+  const bx = isLeftYou ? 10 : w - 10;
+  const dir = isLeftYou ? 1 : -1;
+  ctx.strokeStyle = isLeftYou ? C.blue1P : C.red2P;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(bx, opts.topBarH + 18);
+  ctx.lineTo(bx, opts.topBarH + 8);
+  ctx.lineTo(bx + 14 * dir, opts.topBarH + 8);
+  ctx.moveTo(bx, h - 22);
+  ctx.lineTo(bx, h - 12);
+  ctx.lineTo(bx + 14 * dir, h - 12);
+  ctx.stroke();
+  ctx.restore();
+}
+
 // src/web/i18n.ts
 var STORAGE_KEY = "battlerhythm_locale";
 var EN = {
@@ -5482,7 +5917,105 @@ var EN = {
   osz_err_missing_audio: 'Audio file referenced in "{file}" is missing.',
   osz_err_audio_decode: "Failed to decode audio file for this osu! chart.",
   osz_badge: "OSU! 4K",
-  osz_remove_title: "Remove imported .osz pack"
+  osz_remove_title: "Remove imported .osz pack",
+  // Tree UI Navigation & Common
+  nav_back: "Back",
+  nav_back_title: "Title Screen",
+  badge_coming_soon: "Coming Soon",
+  badge_active: "ACTIVE",
+  badge_playable: "PLAYABLE NOW",
+  badge_locked_phase1: "Coming Soon \xB7 Phase 1",
+  badge_locked_phase2: "Coming Soon \xB7 Phase 2",
+  badge_locked_phase3: "Coming Soon \xB7 Phase 3",
+  badge_locked_phase5: "Coming Soon \xB7 Phase 5",
+  badge_locked_phase7: "Coming Soon \xB7 Phase 7",
+  // [0] Title Screen
+  title_blue_sector: "1P BLUE SECTOR",
+  title_red_sector: "2P RED SECTOR",
+  title_enter_prompt: "Click Anywhere or Press Enter to Continue",
+  title_audio_hint: "First interaction unlocks low-latency Web Audio",
+  // [1] Main Menu (L3 Split-Blade)
+  menu_heading: "Main Menu",
+  menu_mp_title: "Multiplayer",
+  menu_mp_desc: "Inspect the online battle tree: Free Battle (BO1), Ranked (BO3), and Private Rooms (6-digit code & .osz SHA-256 sync).",
+  menu_mp_cta: "OPEN BRANCH",
+  menu_sp_title: "Single Player",
+  menu_sp_desc: "Launch Simulated Battle (1v1 vs AI Bot, .osz import, V3 Red/Blue Clash Stage) or preview upcoming Solo Practice.",
+  menu_sp_cta: "ENTER SINGLE PLAYER",
+  menu_settings_title: "Settings",
+  menu_settings_desc: "Configure Scroll Speed, 120 BPM Delay Calibration, Visual Fine-Tuning (Red/Blue gradients, layout, skin), Language & Dev Sandbox.",
+  menu_settings_cta: "CONFIGURE",
+  // [1.1] Multiplayer
+  mp_heading: "Multiplayer",
+  mp_notice: "Online modes are scheduled for Phases 2\u20133. All unimplemented entries remain grayed out and locked.",
+  mp_free_title: "Free Battle",
+  mp_free_sub: "BO1 Quick Matchmaking",
+  mp_free_desc: "Instant online 1v1 matchmaking with 50/50 Song Roulette on the V3 Left-Blue vs Right-Red stage.",
+  mp_ranked_title: "Ranked Battle",
+  mp_ranked_sub: "BO3 Competitive & Global Leaderboard",
+  mp_ranked_desc: "Official C1 scoring with headless server replay verification (Verified \u2713) and live season RP ladder.",
+  mp_room_title: "Private Room",
+  mp_room_sub: "Create Room / 6-Digit Join / .osz SHA-256 Sync",
+  mp_room_desc: "Host custom lobbies, pick 1P Blue or 2P Red slots, verify custom .osz hashes, and spectate matches.",
+  // [1.2] Single Player
+  sp_heading: "Single Player",
+  sp_practice_title: "Practice / Solo",
+  sp_practice_desc: "Pure chart practice without Junk interference, centered 4K lane, 0.75x\u20131.25x speed rates, and hit-error histogram.",
+  sp_sim_title: "Simulated Battle",
+  sp_sim_desc: "Full 1v1 AI Bot battle core: grouped multi-diff song select, .osz import, 50/50 roulette, and V3 Red/Blue Clash Arena.",
+  sp_sim_cta: "OPEN SONG SELECT",
+  // [1.2.2] Simulated Battle Setup
+  sim_heading: "Simulated Battle",
+  opt_player_side: "Player Faction & Highway Side",
+  side_left_1p: "1P Left (Blue \xB7 YOU)",
+  side_right_2p: "2P Right (Red \xB7 YOU)",
+  btn_more_settings: "Visual & System Settings",
+  // [1.3] Settings (6 Categories + Live Visual Fine-Tuning)
+  st_heading: "Settings",
+  st_cat_gameplay: "Gameplay & Controls",
+  st_cat_audio: "Audio & Calibration",
+  st_cat_visual: "Visuals & FX",
+  st_cat_lang: "Language & UI",
+  st_cat_library: "Library & Data",
+  st_cat_system: "System & Advanced",
+  st_grad_intensity: "Red / Blue Edge Gradient Intensity",
+  st_grad_desc: "Tune the Left-Blue (1P) and Right-Red (2P) ambient edge wash (0%\u2013150%).",
+  st_battle_layout: "Battle Arena Layout",
+  st_battle_layout_desc: "Switch between the finalized V3 Central Clash Tower and classic single-focus V0 layout.",
+  st_layout_v3: "V3 Central Clash Tower (Master Default)",
+  st_layout_v0: "V0 Classic Single-Focus",
+  st_note_skin: "4K Note & Receptor Style",
+  st_note_skin_desc: "Switch between N1 Prism Crystal geometry and Classic Bar fallback.",
+  st_skin_n1: "N1 Prism Crystal (Master Default)",
+  st_skin_classic: "Classic Beveled Bar",
+  st_chamfer_preset: "Armor Chamfer & Blade Skew",
+  st_chamfer_desc: "Adjust F1 corner bevel size and L3 menu blade angle globally.",
+  st_chamfer_standard: "Standard 45\xB0 Chamfer (100%)",
+  st_chamfer_soft: "Subtle Chamfer (60%)",
+  st_chamfer_sharp: "Square Orthogonal (0%)",
+  st_reset_visual: "Reset to Master Visual Defaults",
+  st_dev_mode: "Developer Mode (F2 Debug Sandbox)",
+  st_dev_desc: "Show the F2 live balance & Junk injection sandbox during Simulated Battle.",
+  st_locked_keybinds: "Custom Keybinds (DFJK / ASKL / ZX./)",
+  st_locked_keybinds_desc: "Rebind 4K lanes, fire key, and quick-restart shortcuts.",
+  st_locked_mixer: "4-Channel Volume Mixer",
+  st_locked_mixer_desc: "Independent sliders for Master, Music, Hitsound, and Combat SFX.",
+  st_locked_osz_mgr: "Local .osz Cache Manager",
+  st_locked_osz_mgr_desc: "Inspect IndexedDB storage quota and batch-manage imported packs.",
+  st_locked_replays: "Local Scores & Replay Library",
+  st_locked_replays_desc: "Export or import deterministic Replay JSON files.",
+  st_locked_desktop_songs: "Desktop osu! Songs/ Directory Scan",
+  st_locked_desktop_songs_desc: "Auto-index local osu! Songs folders on Desktop builds.",
+  st_locked_oauth: "Account Sync (Discord / Google)",
+  st_locked_oauth_desc: "Cross-device settings, ranked history, and player profile card.",
+  st_locked_credits: "Music Credits & Privacy Notice",
+  st_locked_credits_desc: "Built-in soundtrack licenses and open-source attributions.",
+  // V3 HUD & Dual-Faction Results
+  hud_you: "YOU",
+  hud_rival: "RIVAL",
+  hud_score_delta: "SCORE DELTA",
+  res_blue_1p: "1P \xB7 BLUE SECTOR",
+  res_red_2p: "2P \xB7 RED SECTOR"
 };
 var ZH_TW = {
   brand_tag: "4K MANIA \xD7 JUNK \u653B\u9632\u5C0D\u6230",
@@ -5663,7 +6196,97 @@ var ZH_TW = {
   osz_err_missing_audio: "\u627E\u4E0D\u5230\u300C{file}\u300D\u8B5C\u9762\u5C0D\u61C9\u7684\u97F3\u8A0A\u6A94\u3002",
   osz_err_audio_decode: "\u7121\u6CD5\u89E3\u78BC\u6B64 osu! \u8B5C\u9762\u7684\u97F3\u6A02\u6A94\u6848\u3002",
   osz_badge: "OSU! 4K",
-  osz_remove_title: "\u79FB\u9664\u6B64\u532F\u5165\u7684 .osz \u66F2\u5305"
+  osz_remove_title: "\u79FB\u9664\u6B64\u532F\u5165\u7684 .osz \u66F2\u5305",
+  nav_back: "\u8FD4\u56DE\u4E0A\u4E00\u5C64",
+  nav_back_title: "\u8FD4\u56DE\u6A19\u984C\u9801",
+  badge_coming_soon: "\u5373\u5C07\u63A8\u51FA",
+  badge_active: "\u5DF2\u555F\u7528",
+  badge_playable: "\u76EE\u524D\u53EF\u7528",
+  badge_locked_phase1: "\u5373\u5C07\u63A8\u51FA \xB7 \u968E\u6BB5 1",
+  badge_locked_phase2: "\u5373\u5C07\u63A8\u51FA \xB7 \u968E\u6BB5 2",
+  badge_locked_phase3: "\u5373\u5C07\u63A8\u51FA \xB7 \u968E\u6BB5 3",
+  badge_locked_phase5: "\u5373\u5C07\u63A8\u51FA \xB7 \u968E\u6BB5 5",
+  badge_locked_phase7: "\u5373\u5C07\u63A8\u51FA \xB7 \u968E\u6BB5 7",
+  title_blue_sector: "1P \u85CD\u65B9\u6230\u5340",
+  title_red_sector: "2P \u7D05\u65B9\u6230\u5340",
+  title_enter_prompt: "\u9EDE\u64CA\u4EFB\u610F\u8655\u6216\u6309 Enter \u9032\u5165\u4E3B\u9801\u9762",
+  title_audio_hint: "\u9996\u6B21\u4E92\u52D5\u5C07\u81EA\u52D5\u89E3\u9396\u4F4E\u5EF6\u9072 Web Audio \u97F3\u8A0A\u5F15\u64CE",
+  menu_heading: "\u4E3B\u9801\u9762",
+  menu_mp_title: "\u591A\u4EBA\u806F\u6A5F",
+  menu_mp_desc: "\u6AA2\u8996\u5B8C\u6574\u9023\u7DDA\u5C0D\u6230\u6A39\u72C0\u5206\u652F\uFF1A\u81EA\u7531\u5C0D\u6230\uFF08BO1\uFF09\u3001\u5929\u68AF\u5C0D\u6230\uFF08BO3 \u6392\u4F4D\uFF09\u8207\u79C1\u4EBA\u623F\u9593\uFF086 \u78BC\u52A0\u5165\uFF0F.osz \u96DC\u6E4A\u6821\u9A57\uFF09\u3002",
+  menu_mp_cta: "\u6AA2\u8996\u591A\u4EBA\u5206\u652F",
+  menu_sp_title: "\u55AE\u4EBA\u6A21\u5F0F",
+  menu_sp_desc: "\u7ACB\u5373\u904A\u73A9\u6A21\u64EC\u5C0D\u6230\uFF081v1 AI Bot\u3001.osz \u532F\u5165\u3001V3 \u5DE6\u85CD\u53F3\u7D05\u5C0D\u649E\u821E\u53F0\uFF09\uFF0C\u4E26\u6AA2\u8996\u5373\u5C07\u63A8\u51FA\u7684\u4E00\u822C\u7DF4\u7FD2\u6A21\u5F0F\u3002",
+  menu_sp_cta: "\u9032\u5165\u55AE\u4EBA\u6A21\u5F0F",
+  menu_settings_title: "\u8A2D\u5B9A",
+  menu_settings_desc: "\u8ABF\u6574\u4E0B\u843D\u901F\u5EA6\u3001120 BPM \u5EF6\u9072\u6821\u6E96\u3001\u8996\u89BA\u5FAE\u8ABF\uFF08\u7D05\u85CD\u6F38\u5C64\u6FC3\u5EA6\u3001\u821E\u53F0\u4F48\u5C40\u3001\u97F3\u7B26\u5916\u578B\u3001\u5207\u89D2\u5F37\u5EA6\uFF09\u3001\u8A9E\u7CFB\u8207 F2 \u958B\u767C\u8005\u6C99\u76D2\u3002",
+  menu_settings_cta: "\u958B\u555F\u7CFB\u7D71\u8A2D\u5B9A",
+  mp_heading: "\u591A\u4EBA\u806F\u6A5F",
+  mp_notice: "\u7DDA\u4E0A\u5C0D\u6230\u6A21\u5F0F\u898F\u5283\u65BC\u968E\u6BB5 2\u20133 \u958B\u653E\uFF1B\u6240\u6709\u5C1A\u672A\u5BE6\u4F5C\u4E4B\u5B50\u9805\u76EE\u4F9D\u898F\u7BC4\u7D71\u4E00\u7070\u5316\u4E26\u7981\u6B62\u9EDE\u64CA\u3002",
+  mp_free_title: "\u81EA\u7531\u5C0D\u6230",
+  mp_free_sub: "BO1 \u5FEB\u901F\u914D\u5C0D",
+  mp_free_desc: "\u5373\u6642\u7DDA\u4E0A 1v1 \u5FEB\u901F\u914D\u5C0D\uFF0C\u96D9\u65B9\u5404\u9078\u66F2\u76EE\u9032\u5165 50/50 \u8F2A\u76E4\uFF0C\u65BC V3 \u5DE6\u85CD 1P / \u53F3\u7D05 2P \u821E\u53F0\u4EA4\u92D2\u3002",
+  mp_ranked_title: "\u5929\u68AF\u5C0D\u6230",
+  mp_ranked_sub: "BO3 \u6392\u4F4D\u8CFD \uFF0B \u5168\u7403\u6392\u884C\u699C",
+  mp_ranked_desc: "\u9396\u5B9A\u5B98\u65B9 C1 \u8A08\u5206\u6A21\u578B\u8207\u4F3A\u670D\u5668\u7121\u982D\u91CD\u6F14\u9A57\u8B49\uFF08Verified \u2713\uFF09\uFF0C\u7D50\u7B97\u5373\u6642\u66F4\u65B0\u5929\u68AF RP \u8207\u8CFD\u5B63\u6BB5\u4F4D\u3002",
+  mp_room_title: "\u79C1\u4EBA\u623F\u9593",
+  mp_room_sub: "\u5EFA\u7ACB\u623F\u9593 / 6 \u78BC\u52A0\u5165 / .osz SHA-256 \u6821\u9A57",
+  mp_room_desc: "\u81EA\u8A02\u623F\u4E3B\u898F\u5247\u3001\u623F\u5167\u6307\u5B9A 1P \u85CD\u65B9\u6216 2P \u7D05\u65B9\u5E2D\u4F4D\u3001\u96D9\u65B9 .osz \u8B5C\u9762\u96DC\u6E4A\u6821\u9A57\u8207\u89C0\u6230\u5E2D\u652F\u63F4\u3002",
+  sp_heading: "\u55AE\u4EBA\u6A21\u5F0F",
+  sp_practice_title: "\u4E00\u822C\u7DF4\u7FD2",
+  sp_practice_desc: "\u7D14\u6253\u8B5C\u7121 Junk \u5E72\u64FE\u30014K \u4E3B\u8ECC\u9053\u7F6E\u4E2D\u653E\u5927\u3001\u652F\u63F4 0.75\xD7\u20131.25\xD7 \u8B8A\u901F\u8207\u8AA4\u5DEE\u76F4\u65B9\u5716\u7D50\u7B97\u3002",
+  sp_sim_title: "\u6A21\u64EC\u5C0D\u6230",
+  sp_sim_desc: "\u627F\u63A5\u5B8C\u6574 1v1 AI Bot \u6838\u5FC3\uFF1A\u55AE\u5361\u591A\u96E3\u5EA6\u9078\u66F2\u3001.osz \u66F2\u5305\u532F\u5165\u300150/50 \u8F2A\u76E4\u8207 V3 \u5DE6\u85CD\u53F3\u7D05\u5C0D\u649E\u821E\u53F0\u3002",
+  sp_sim_cta: "\u9032\u5165\u9078\u66F2\u8207\u914D\u7F6E",
+  sim_heading: "\u6A21\u64EC\u5C0D\u6230",
+  opt_player_side: "\u73A9\u5BB6\u9663\u71DF\u8207\u8ECC\u9053\u4F4D\u7F6E",
+  side_left_1p: "\u25C0 1P \u5DE6\u5074\u85CD\u65B9 (YOU)",
+  side_right_2p: "2P \u53F3\u5074\u7D05\u65B9 (YOU) \u25B6",
+  btn_more_settings: "\u8996\u89BA\u5FAE\u8ABF\u8207\u66F4\u591A\u8A2D\u5B9A",
+  st_heading: "\u8A2D\u5B9A",
+  st_cat_gameplay: "\u904A\u73A9\u8207\u64CD\u4F5C",
+  st_cat_audio: "\u97F3\u8A0A\u8207\u5EF6\u9072",
+  st_cat_visual: "\u8996\u89BA\u8207\u7279\u6548",
+  st_cat_lang: "\u8A9E\u8A00\u8207\u4ECB\u9762",
+  st_cat_library: "\u66F2\u5EAB\u8207\u8CC7\u6599",
+  st_cat_system: "\u7CFB\u7D71\u8207\u9032\u968E",
+  st_grad_intensity: "\u5DE6\u53F3\u7D05\u85CD\u908A\u7DE3\u6F38\u5C64\u5F37\u5EA6",
+  st_grad_desc: "\u5373\u6642\u5FAE\u8ABF\u5DE6\u5074 1P \u85CD\u6F38\u5C64\u8207\u53F3\u5074 2P \u7D05\u6F38\u5C64\u6FC3\u5EA6\uFF080%\u2013150%\uFF09\u3002",
+  st_battle_layout: "\u5C0D\u6230\u821E\u53F0\u7A7A\u9593\u4F48\u5C40",
+  st_battle_layout_desc: "\u53EF\u5728\u4E3B\u8DEF\u7DDA V3 \u96FB\u7AF6\u4E2D\u592E\u5C0D\u649E\u5854\u8207\u7D93\u5178 V0 \u55AE\u5074\u4F48\u5C40\u9593\u81EA\u7531\u5207\u63DB\u3002",
+  st_layout_v3: "V3 \u96FB\u7AF6\u4E2D\u592E\u5C0D\u649E\u5854\uFF08\u4E3B\u8DEF\u7DDA\u9810\u8A2D\uFF09",
+  st_layout_v0: "V0 \u7D93\u5178\u55AE\u5074\u4F48\u5C40\uFF08\u5099\u7528\uFF09",
+  st_note_skin: "4K \u97F3\u7B26\u8207\u5224\u5B9A\u69FD\u9020\u578B",
+  st_note_skin_desc: "\u53EF\u5728 N1 \u7A1C\u93E1\u5207\u9762\u6676\u9AD4\u8207 Classic \u6975\u7C21\u6676\u689D\u4E4B\u9593\u5207\u63DB\u3002",
+  st_skin_n1: "N1 \u7A1C\u93E1\u5207\u9762\u6676\u9AD4\uFF08\u4E3B\u8DEF\u7DDA\u9810\u8A2D\uFF09",
+  st_skin_classic: "Classic \u6975\u7C21\u659C\u89D2\u689D",
+  st_chamfer_preset: "\u88DD\u7532\u5207\u89D2\u8207\u5200\u92D2\u659C\u5EA6",
+  st_chamfer_desc: "\u5168\u57DF\u5FAE\u8ABF F1 \u9762\u677F\u5207\u89D2\u5C3A\u5BF8\u8207 L3 \u4E3B\u9078\u55AE\u5200\u92D2\u659C\u5207\u89D2\u5EA6\u3002",
+  st_chamfer_standard: "\u6A19\u6E96 45\xB0 \u5207\u89D2\uFF08100%\uFF09",
+  st_chamfer_soft: "\u67D4\u548C\u5FAE\u5207\u89D2\uFF0860%\uFF09",
+  st_chamfer_sharp: "\u76F4\u89D2\u7121\u659C\u5207\uFF080%\uFF09",
+  st_reset_visual: "\u6062\u5FA9\u4E3B\u8DEF\u7DDA\u9810\u8A2D\u8996\u89BA",
+  st_dev_mode: "\u958B\u767C\u8005\u6A21\u5F0F\uFF08F2 \u9664\u932F\u5E73\u8861\u6C99\u76D2\uFF09",
+  st_dev_desc: "\u5728\u6A21\u64EC\u5C0D\u6230\u4E2D\u986F\u793A\u8207\u555F\u7528 F2 \u5373\u6642\u53C3\u6578\u8ABF\u6574\u8207\u5783\u573E\u6CE8\u5165\u5DE5\u5177\u3002",
+  st_locked_keybinds: "\u81EA\u8A02\u9375\u4F4D\uFF08DFJK / ASKL / ZX./\uFF09",
+  st_locked_keybinds_desc: "\u7368\u7ACB\u7D81\u5B9A 4K \u8ECC\u9053\u6309\u9375\u3001\u653B\u64CA\u9375\u8207\u5FEB\u901F\u91CD\u958B\u5FEB\u6377\u9375\u3002",
+  st_locked_mixer: "4 \u8ECC\u7368\u7ACB\u97F3\u91CF\u6ED1\u687F",
+  st_locked_mixer_desc: "\u5206\u5225\u5FAE\u8ABF\u4E3B\u97F3\u91CF\u3001\u80CC\u666F\u97F3\u6A02\u3001\u6253\u64CA\u97F3\u8207\u653B\u9632\u6230\u9B25\u97F3\u6548\u3002",
+  st_locked_osz_mgr: "\u672C\u6A5F .osz \u66F2\u5305\u8207\u5FEB\u53D6\u7BA1\u7406",
+  st_locked_osz_mgr_desc: "\u6AA2\u8996 IndexedDB \u5132\u5B58\u7528\u91CF\u4E26\u6279\u6B21\u6E05\u7406\u5DF2\u532F\u5165\u66F2\u5305\u3002",
+  st_locked_replays: "\u672C\u6A5F\u6210\u7E3E\u8207\u91CD\u64AD\u5EAB\uFF08Replay JSON\uFF09",
+  st_locked_replays_desc: "\u532F\u51FA\u6216\u532F\u5165\u78BA\u5B9A\u6027\u5C0D\u6230\u91CD\u64AD\u7D00\u9304\u6A94\u6848\u3002",
+  st_locked_desktop_songs: "\u684C\u9762\u7AEF\u672C\u6A5F osu! Songs/ \u6383\u63CF\u76EE\u9304",
+  st_locked_desktop_songs_desc: "\u81EA\u52D5\u639B\u8F09\u4E26\u6383\u63CF\u672C\u6A5F osu! \u66F2\u5EAB\u8CC7\u6599\u593E\u3002",
+  st_locked_oauth: "\u5E33\u865F\u7D81\u5B9A\u8207\u96F2\u7AEF\u540C\u6B65\uFF08Discord / Google\uFF09",
+  st_locked_oauth_desc: "\u8DE8\u88DD\u7F6E\u540C\u6B65\u8A2D\u5B9A\u3001\u5929\u68AF\u6230\u7E3E\u8207\u500B\u4EBA\u540D\u7247\u3002",
+  st_locked_credits: "\u66F2\u5EAB\u6388\u6B0A\u9CF4\u8B1D\u8207\u96B1\u79C1\u8AAA\u660E",
+  st_locked_credits_desc: "\u6AA2\u8996\u5167\u5EFA\u66F2\u76EE\u6388\u6B0A\u5BA3\u544A\u8207\u7B2C\u4E09\u65B9\u958B\u6E90\u9CF4\u8B1D\u3002",
+  hud_you: "YOU",
+  hud_rival: "RIVAL",
+  hud_score_delta: "\u5206\u6578\u5DEE (YOU)",
+  res_blue_1p: "1P \xB7 \u85CD\u65B9\u6230\u5340",
+  res_red_2p: "2P \xB7 \u7D05\u65B9\u6230\u5340"
 };
 var ZH_CN = {
   brand_tag: "4K MANIA \xD7 JUNK \u653B\u9632\u5BF9\u6218",
@@ -5844,7 +6467,97 @@ var ZH_CN = {
   osz_err_missing_audio: "\u627E\u4E0D\u5230\u201C{file}\u201D\u8C31\u9762\u5BF9\u5E94\u7684\u97F3\u9891\u6587\u4EF6\u3002",
   osz_err_audio_decode: "\u65E0\u6CD5\u89E3\u7801\u6B64 osu! \u8C31\u9762\u7684\u97F3\u4E50\u6587\u4EF6\u3002",
   osz_badge: "OSU! 4K",
-  osz_remove_title: "\u79FB\u9664\u6B64\u5BFC\u5165\u7684 .osz \u66F2\u5305"
+  osz_remove_title: "\u79FB\u9664\u6B64\u5BFC\u5165\u7684 .osz \u66F2\u5305",
+  nav_back: "\u8FD4\u56DE\u4E0A\u4E00\u5C42",
+  nav_back_title: "\u8FD4\u56DE\u6807\u9898\u9875",
+  badge_coming_soon: "\u5373\u5C06\u63A8\u51FA",
+  badge_active: "\u5DF2\u542F\u7528",
+  badge_playable: "\u5F53\u524D\u53EF\u7528",
+  badge_locked_phase1: "\u5373\u5C06\u63A8\u51FA \xB7 \u9636\u6BB5 1",
+  badge_locked_phase2: "\u5373\u5C06\u63A8\u51FA \xB7 \u9636\u6BB5 2",
+  badge_locked_phase3: "\u5373\u5C06\u63A8\u51FA \xB7 \u9636\u6BB5 3",
+  badge_locked_phase5: "\u5373\u5C06\u63A8\u51FA \xB7 \u9636\u6BB5 5",
+  badge_locked_phase7: "\u5373\u5C06\u63A8\u51FA \xB7 \u9636\u6BB5 7",
+  title_blue_sector: "1P \u84DD\u65B9\u6218\u533A",
+  title_red_sector: "2P \u7EA2\u65B9\u6218\u533A",
+  title_enter_prompt: "\u70B9\u51FB\u4EFB\u610F\u5904\u6216\u6309 Enter \u8FDB\u5165\u4E3B\u9875\u9762",
+  title_audio_hint: "\u9996\u6B21\u4E92\u52A8\u5C06\u81EA\u52A8\u89E3\u9501\u4F4E\u5EF6\u8FDF Web Audio \u97F3\u9891\u5F15\u64CE",
+  menu_heading: "\u4E3B\u9875\u9762",
+  menu_mp_title: "\u591A\u4EBA\u8054\u673A",
+  menu_mp_desc: "\u67E5\u770B\u5B8C\u6574\u8054\u673A\u5BF9\u6218\u6811\u72B6\u5206\u652F\uFF1A\u81EA\u7531\u5BF9\u6218\uFF08BO1\uFF09\u3001\u5929\u68AF\u5BF9\u6218\uFF08BO3 \u6392\u4F4D\uFF09\u4E0E\u79C1\u4EBA\u623F\u95F4\uFF086 \u7801\u52A0\u5165\uFF0F.osz \u54C8\u5E0C\u6821\u9A8C\uFF09\u3002",
+  menu_mp_cta: "\u67E5\u770B\u591A\u4EBA\u5206\u652F",
+  menu_sp_title: "\u5355\u4EBA\u6A21\u5F0F",
+  menu_sp_desc: "\u7ACB\u5373\u6E38\u73A9\u6A21\u62DF\u5BF9\u6218\uFF081v1 AI Bot\u3001.osz \u5BFC\u5165\u3001V3 \u5DE6\u84DD\u53F3\u7EA2\u5BF9\u649E\u821E\u53F0\uFF09\uFF0C\u5E76\u9884\u89C8\u5373\u5C06\u63A8\u51FA\u7684\u4E00\u822C\u7EC3\u4E60\u6A21\u5F0F\u3002",
+  menu_sp_cta: "\u8FDB\u5165\u5355\u4EBA\u6A21\u5F0F",
+  menu_settings_title: "\u8BBE\u5B9A",
+  menu_settings_desc: "\u8C03\u6574\u4E0B\u843D\u901F\u5EA6\u3001120 BPM \u5EF6\u8FDF\u6821\u51C6\u3001\u89C6\u89C9\u5FAE\u8C03\uFF08\u7EA2\u84DD\u6E10\u53D8\u6D53\u5EA6\u3001\u821E\u53F0\u5E03\u5C40\u3001\u97F3\u7B26\u5916\u5F62\u3001\u5207\u89D2\u5F3A\u5EA6\uFF09\u3001\u8BED\u8A00\u4E0E F2 \u5F00\u53D1\u8005\u6C99\u76D2\u3002",
+  menu_settings_cta: "\u6253\u5F00\u7CFB\u7EDF\u8BBE\u5B9A",
+  mp_heading: "\u591A\u4EBA\u8054\u673A",
+  mp_notice: "\u8054\u673A\u5BF9\u6218\u6A21\u5F0F\u89C4\u5212\u4E8E\u9636\u6BB5 2\u20133 \u5F00\u653E\uFF1B\u6240\u6709\u5C1A\u672A\u5B9E\u73B0\u7684\u5B50\u9879\u76EE\u6309\u89C4\u8303\u7EDF\u4E00\u7070\u5316\u5E76\u7981\u6B62\u70B9\u51FB\u3002",
+  mp_free_title: "\u81EA\u7531\u5BF9\u6218",
+  mp_free_sub: "BO1 \u5FEB\u901F\u5339\u914D",
+  mp_free_desc: "\u5B9E\u65F6\u5728\u7EBF 1v1 \u5FEB\u901F\u5339\u914D\uFF0C\u53CC\u65B9\u5404\u9009\u66F2\u76EE\u8FDB\u5165 50/50 \u8F6E\u76D8\uFF0C\u4E8E V3 \u5DE6\u84DD 1P / \u53F3\u7EA2 2P \u821E\u53F0\u4EA4\u950B\u3002",
+  mp_ranked_title: "\u5929\u68AF\u5BF9\u6218",
+  mp_ranked_sub: "BO3 \u6392\u4F4D\u8D5B \uFF0B \u5168\u7403\u6392\u884C\u699C",
+  mp_ranked_desc: "\u9501\u5B9A\u5B98\u65B9 C1 \u8BA1\u5206\u6A21\u578B\u4E0E\u670D\u52A1\u5668\u65E0\u5934\u91CD\u6F14\u9A8C\u8BC1\uFF08Verified \u2713\uFF09\uFF0C\u7ED3\u7B97\u5B9E\u65F6\u66F4\u65B0\u5929\u68AF RP \u4E0E\u8D5B\u5B63\u6BB5\u4F4D\u3002",
+  mp_room_title: "\u79C1\u4EBA\u623F\u95F4",
+  mp_room_sub: "\u521B\u5EFA\u623F\u95F4 / 6 \u7801\u52A0\u5165 / .osz SHA-256 \u6821\u9A8C",
+  mp_room_desc: "\u81EA\u5B9A\u4E49\u623F\u4E3B\u89C4\u5219\u3001\u623F\u5185\u6307\u5B9A 1P \u84DD\u65B9\u6216 2P \u7EA2\u65B9\u5E2D\u4F4D\u3001\u53CC\u65B9 .osz \u8C31\u9762\u54C8\u5E0C\u6821\u9A8C\u4E0E\u89C2\u6218\u5E2D\u652F\u6301\u3002",
+  sp_heading: "\u5355\u4EBA\u6A21\u5F0F",
+  sp_practice_title: "\u4E00\u822C\u7EC3\u4E60",
+  sp_practice_desc: "\u7EAF\u6253\u8C31\u65E0 Junk \u5E72\u6270\u30014K \u4E3B\u8F68\u9053\u5C45\u4E2D\u653E\u5927\u3001\u652F\u6301 0.75\xD7\u20131.25\xD7 \u53D8\u901F\u4E0E\u8BEF\u5DEE\u76F4\u65B9\u56FE\u7ED3\u7B97\u3002",
+  sp_sim_title: "\u6A21\u62DF\u5BF9\u6218",
+  sp_sim_desc: "\u627F\u63A5\u5B8C\u6574 1v1 AI Bot \u6838\u5FC3\uFF1A\u5355\u5361\u591A\u96BE\u5EA6\u9009\u66F2\u3001.osz \u66F2\u5305\u5BFC\u5165\u300150/50 \u8F6E\u76D8\u4E0E V3 \u5DE6\u84DD\u53F3\u7EA2\u5BF9\u649E\u821E\u53F0\u3002",
+  sp_sim_cta: "\u8FDB\u5165\u9009\u66F2\u4E0E\u914D\u7F6E",
+  sim_heading: "\u6A21\u62DF\u5BF9\u6218",
+  opt_player_side: "\u73A9\u5BB6\u9635\u8425\u4E0E\u8F68\u9053\u4F4D\u7F6E",
+  side_left_1p: "\u25C0 1P \u5DE6\u4FA7\u84DD\u65B9 (YOU)",
+  side_right_2p: "2P \u53F3\u4FA7\u7EA2\u65B9 (YOU) \u25B6",
+  btn_more_settings: "\u89C6\u89C9\u5FAE\u8C03\u4E0E\u66F4\u591A\u8BBE\u5B9A",
+  st_heading: "\u8BBE\u5B9A",
+  st_cat_gameplay: "\u6E38\u73A9\u4E0E\u64CD\u4F5C",
+  st_cat_audio: "\u97F3\u9891\u4E0E\u5EF6\u8FDF",
+  st_cat_visual: "\u89C6\u89C9\u4E0E\u7279\u6548",
+  st_cat_lang: "\u8BED\u8A00\u4E0E\u754C\u9762",
+  st_cat_library: "\u66F2\u5E93\u4E0E\u8D44\u6599",
+  st_cat_system: "\u7CFB\u7EDF\u4E0E\u8FDB\u9636",
+  st_grad_intensity: "\u5DE6\u53F3\u7EA2\u84DD\u8FB9\u7F18\u6E10\u53D8\u5F3A\u5EA6",
+  st_grad_desc: "\u5B9E\u65F6\u5FAE\u8C03\u5DE6\u4FA7 1P \u84DD\u6E10\u53D8\u4E0E\u53F3\u4FA7 2P \u7EA2\u6E10\u53D8\u6D53\u5EA6\uFF080%\u2013150%\uFF09\u3002",
+  st_battle_layout: "\u5BF9\u6218\u821E\u53F0\u7A7A\u95F4\u5E03\u5C40",
+  st_battle_layout_desc: "\u53EF\u5728\u4E3B\u8DEF\u7EBF V3 \u7535\u7ADE\u4E2D\u592E\u5BF9\u649E\u5854\u4E0E\u7ECF\u5178 V0 \u5355\u4FA7\u5E03\u5C40\u95F4\u81EA\u7531\u5207\u6362\u3002",
+  st_layout_v3: "V3 \u7535\u7ADE\u4E2D\u592E\u5BF9\u649E\u5854\uFF08\u4E3B\u8DEF\u7EBF\u9ED8\u8BA4\uFF09",
+  st_layout_v0: "V0 \u7ECF\u5178\u5355\u4FA7\u5E03\u5C40\uFF08\u5907\u7528\uFF09",
+  st_note_skin: "4K \u97F3\u7B26\u4E0E\u5224\u5B9A\u69FD\u9020\u578B",
+  st_note_skin_desc: "\u53EF\u5728 N1 \u68F1\u955C\u5207\u9762\u6676\u4F53\u4E0E Classic \u6781\u7B80\u6676\u6761\u4E4B\u95F4\u5207\u6362\u3002",
+  st_skin_n1: "N1 \u68F1\u955C\u5207\u9762\u6676\u4F53\uFF08\u4E3B\u8DEF\u7EBF\u9ED8\u8BA4\uFF09",
+  st_skin_classic: "Classic \u6781\u7B80\u659C\u89D2\u6761",
+  st_chamfer_preset: "\u88C5\u7532\u5207\u89D2\u4E0E\u5200\u950B\u659C\u5EA6",
+  st_chamfer_desc: "\u5168\u5C40\u5FAE\u8C03 F1 \u9762\u677F\u5207\u89D2\u5C3A\u5BF8\u4E0E L3 \u4E3B\u83DC\u5355\u5200\u950B\u659C\u5207\u89D2\u5EA6\u3002",
+  st_chamfer_standard: "\u6807\u51C6 45\xB0 \u5207\u89D2\uFF08100%\uFF09",
+  st_chamfer_soft: "\u67D4\u548C\u5FAE\u5207\u89D2\uFF0860%\uFF09",
+  st_chamfer_sharp: "\u76F4\u89D2\u65E0\u659C\u5207\uFF080%\uFF09",
+  st_reset_visual: "\u6062\u590D\u4E3B\u8DEF\u7EBF\u9ED8\u8BA4\u89C6\u89C9",
+  st_dev_mode: "\u5F00\u53D1\u8005\u6A21\u5F0F\uFF08F2 \u8C03\u8BD5\u5E73\u8861\u6C99\u76D2\uFF09",
+  st_dev_desc: "\u5728\u6A21\u62DF\u5BF9\u6218\u4E2D\u663E\u793A\u5E76\u542F\u7528 F2 \u5B9E\u65F6\u53C2\u6570\u8C03\u6574\u4E0E\u5783\u573E\u6CE8\u5165\u5DE5\u5177\u3002",
+  st_locked_keybinds: "\u81EA\u5B9A\u4E49\u952E\u4F4D\uFF08DFJK / ASKL / ZX./\uFF09",
+  st_locked_keybinds_desc: "\u72EC\u7ACB\u7ED1\u5B9A 4K \u8F68\u9053\u6309\u952E\u3001\u653B\u51FB\u952E\u4E0E\u5FEB\u901F\u91CD\u5F00\u5FEB\u6377\u952E\u3002",
+  st_locked_mixer: "4 \u8F68\u72EC\u7ACB\u97F3\u91CF\u6ED1\u5757",
+  st_locked_mixer_desc: "\u5206\u522B\u5FAE\u8C03\u4E3B\u97F3\u91CF\u3001\u80CC\u666F\u97F3\u4E50\u3001\u6253\u51FB\u97F3\u4E0E\u653B\u9632\u6218\u6597\u97F3\u6548\u3002",
+  st_locked_osz_mgr: "\u672C\u5730 .osz \u66F2\u5305\u4E0E\u7F13\u5B58\u7BA1\u7406",
+  st_locked_osz_mgr_desc: "\u67E5\u770B IndexedDB \u5B58\u50A8\u7528\u91CF\u5E76\u6279\u91CF\u6E05\u7406\u5DF2\u5BFC\u5165\u66F2\u5305\u3002",
+  st_locked_replays: "\u672C\u5730\u6210\u7EE9\u4E0E\u56DE\u653E\u5E93\uFF08Replay JSON\uFF09",
+  st_locked_replays_desc: "\u5BFC\u51FA\u6216\u5BFC\u5165\u786E\u5B9A\u6027\u5BF9\u6218\u56DE\u653E\u8BB0\u5F55\u6587\u4EF6\u3002",
+  st_locked_desktop_songs: "\u684C\u9762\u7AEF\u672C\u5730 osu! Songs/ \u626B\u63CF\u76EE\u5F55",
+  st_locked_desktop_songs_desc: "\u81EA\u52A8\u6302\u8F7D\u5E76\u626B\u63CF\u672C\u5730 osu! \u66F2\u5E93\u6587\u4EF6\u5939\u3002",
+  st_locked_oauth: "\u8D26\u53F7\u7ED1\u5B9A\u4E0E\u4E91\u7AEF\u540C\u6B65\uFF08Discord / Google\uFF09",
+  st_locked_oauth_desc: "\u8DE8\u8BBE\u5907\u540C\u6B65\u8BBE\u5B9A\u3001\u5929\u68AF\u6218\u7EE9\u4E0E\u4E2A\u4EBA\u540D\u7247\u3002",
+  st_locked_credits: "\u66F2\u5E93\u6388\u6743\u9E23\u8C22\u4E0E\u9690\u79C1\u8BF4\u660E",
+  st_locked_credits_desc: "\u67E5\u770B\u5185\u7F6E\u66F2\u76EE\u6388\u6743\u58F0\u660E\u4E0E\u7B2C\u4E09\u65B9\u5F00\u6E90\u9E23\u8C22\u3002",
+  hud_you: "YOU",
+  hud_rival: "RIVAL",
+  hud_score_delta: "\u5206\u6570\u5DEE (YOU)",
+  res_blue_1p: "1P \xB7 \u84DD\u65B9\u6218\u533A",
+  res_red_2p: "2P \xB7 \u7EA2\u65B9\u6218\u533A"
 };
 var MESSAGES = {
   en: EN,
@@ -5924,7 +6637,7 @@ var TIER_META = {
     color: "#f43f5e"
   }
 };
-function clamp7(v, min, max) {
+function clamp8(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 function formatSignedMs(ms, decimals = 0) {
@@ -6050,11 +6763,11 @@ var CalibrationModal = class {
         const delta = Number(btn.dataset.calibStep || 0);
         const st = this.callbacks.getState();
         if (target === "input") {
-          const next = clamp7(Math.round(st.inputOffsetMs + delta), -300, 300);
+          const next = clamp8(Math.round(st.inputOffsetMs + delta), -300, 300);
           this.callbacks.onChangeInputOffset(next);
           this.syncUI();
         } else if (target === "hitsound" && st.hitsoundEnabled) {
-          const next = clamp7(Math.round(st.hitsoundOffsetMs + delta), 0, 200);
+          const next = clamp8(Math.round(st.hitsoundOffsetMs + delta), 0, 200);
           this.callbacks.onChangeHitsoundOffset(next);
           this.syncUI();
         }
@@ -6082,7 +6795,7 @@ var CalibrationModal = class {
       if (this.samples.length === 0) return;
       const mean = this.getMeanErrorMs();
       const st = this.callbacks.getState();
-      const next = clamp7(Math.round(st.inputOffsetMs + mean), -300, 300);
+      const next = clamp8(Math.round(st.inputOffsetMs + mean), -300, 300);
       this.callbacks.onChangeInputOffset(next);
       this.resetStats();
       this.syncUI();
@@ -6196,7 +6909,7 @@ var CalibrationModal = class {
   }
   eventToTrackTimeMs(eventTimeStamp) {
     if (!this.isRunning) return this.pausedTrackMs;
-    const ageMs = clamp7(performance.now() - eventTimeStamp, 0, 40);
+    const ageMs = clamp8(performance.now() - eventTimeStamp, 0, 40);
     return this.getTrackTimeMs() - ageMs;
   }
   handlePracticeTap(eventTimeStamp) {
@@ -6345,22 +7058,17 @@ var CalibrationModal = class {
       ctx.stroke();
       if (this.judgedBeats.has(b)) continue;
       const noteW = laneW - 14;
-      const noteH = 15;
+      const noteH = 16;
       const nx = lanePadX + 7;
-      ctx.fillStyle = isDownbeat ? "#38bdf8" : "#f8fafc";
-      ctx.strokeStyle = isDownbeat ? "#bae6fd" : "#cbd5e1";
-      ctx.lineWidth = 1.5;
-      this.roundRect(nx, by - noteH / 2, noteW, noteH, 4, true, true);
+      drawAtomicNoteHead(ctx, st.noteSkin ?? "n1_prism", nx, by, noteW, noteH, !isDownbeat, false, false);
     }
-    ctx.fillStyle = "rgba(248, 250, 252, 0.88)";
-    ctx.fillRect(lanePadX, judgeY - 1.5, laneW, 3);
-    ctx.fillStyle = this.heldLane ? "rgba(56, 189, 248, 0.45)" : "rgba(30, 41, 59, 0.78)";
-    ctx.strokeStyle = this.heldLane ? "#38bdf8" : "rgba(148, 163, 184, 0.55)";
-    ctx.lineWidth = 2;
-    this.roundRect(lanePadX + 6, judgeY - 8, laneW - 12, 16, 4, true, true);
+    const calFaction = st.playerSide === "right" ? MASTER_THEME_TOKENS.colors.red2P : MASTER_THEME_TOKENS.colors.blue1P;
+    drawAtomicReceptors(ctx, st.noteSkin ?? "n1_prism", lanePadX, laneW, judgeY, 16, [
+      this.heldLane
+    ], calFaction, false, st.upscroll, false, 1);
     this.flashes = this.flashes.filter((f) => nowPerf - f.startPerfMs <= f.durationMs);
     for (const f of this.flashes) {
-      const p = clamp7((nowPerf - f.startPerfMs) / f.durationMs, 0, 1);
+      const p = clamp8((nowPerf - f.startPerfMs) / f.durationMs, 0, 1);
       const inv = 1 - p;
       const expand = 14 * (1 - Math.pow(inv, 2));
       ctx.save();
@@ -6376,13 +7084,13 @@ var CalibrationModal = class {
       if (age < 750) {
         const meta = TIER_META[this.lastTier];
         ctx.save();
-        ctx.globalAlpha = clamp7(1 - age / 750, 0, 1);
+        ctx.globalAlpha = clamp8(1 - age / 750, 0, 1);
         ctx.textAlign = "center";
-        ctx.font = "800 17px Inter, system-ui, sans-serif";
+        ctx.font = `800 17px ${MASTER_THEME_TOKENS.fontUi}`;
         ctx.fillStyle = meta.color;
         const textY = st.upscroll ? topY + laneH * 0.62 : topY + laneH * 0.42;
         ctx.fillText(meta.label, lanePadX + laneW / 2, textY);
-        ctx.font = "700 12px ui-monospace, monospace";
+        ctx.font = `700 12px ${MASTER_THEME_TOKENS.fontMono}`;
         ctx.fillStyle = "#e2e8f0";
         ctx.fillText(formatSignedMs(this.lastDeltaMs, 1), lanePadX + laneW / 2, textY + 17);
         ctx.restore();
@@ -6411,12 +7119,12 @@ var CalibrationModal = class {
     ctx.fillStyle = "#f8fafc";
     ctx.fillRect(w / 2 - 1, barY - 7, 2, 14);
     for (const s of this.samples) {
-      const tx = w / 2 + clamp7(s.errorMs / maxMs, -1, 1) * halfW;
+      const tx = w / 2 + clamp8(s.errorMs / maxMs, -1, 1) * halfW;
       ctx.fillStyle = TIER_META[s.tier].color;
       ctx.fillRect(tx - 1, barY - 5, 2, 10);
     }
     if (this.samples.length > 0) {
-      const meanX = w / 2 + clamp7(this.getMeanErrorMs() / maxMs, -1, 1) * halfW;
+      const meanX = w / 2 + clamp8(this.getMeanErrorMs() / maxMs, -1, 1) * halfW;
       ctx.fillStyle = "#fbbf24";
       ctx.beginPath();
       ctx.moveTo(meanX, barY - 6);
@@ -6425,8 +7133,8 @@ var CalibrationModal = class {
       ctx.closePath();
       ctx.fill();
     }
-    ctx.font = "600 9px Inter, system-ui, sans-serif";
-    ctx.fillStyle = "#94a3b8";
+    ctx.font = `700 9px ${MASTER_THEME_TOKENS.fontMono}`;
+    ctx.fillStyle = MASTER_THEME_TOKENS.colors.muted;
     ctx.textAlign = "left";
     ctx.fillText(t(st.locale, "hud_early"), barX, barY + 14);
     ctx.textAlign = "center";
@@ -6588,661 +7296,8 @@ var DebugPanel = class {
   }
 };
 
-// src/web/scroll_modal.ts
-var MIN_APPROACH_MS = 250;
-var MAX_APPROACH_MS = 1200;
-var KEY_TO_LANE = {
-  KeyD: 0,
-  KeyF: 1,
-  KeyJ: 2,
-  KeyK: 3
-};
-var KEY_LABELS = [
-  "D",
-  "F",
-  "J",
-  "K"
-];
-var PREVIEW_PATTERN = [
-  {
-    step16: 0,
-    lane: 0
-  },
-  {
-    step16: 0,
-    lane: 3
-  },
-  {
-    step16: 2,
-    lane: 1
-  },
-  {
-    step16: 4,
-    lane: 2
-  },
-  {
-    step16: 6,
-    lane: 1
-  },
-  {
-    step16: 7,
-    lane: 3,
-    isJunk: true
-  },
-  {
-    step16: 8,
-    lane: 0,
-    isHold: true,
-    holdSteps: 3
-  },
-  {
-    step16: 10,
-    lane: 2
-  },
-  {
-    step16: 12,
-    lane: 1
-  },
-  {
-    step16: 12,
-    lane: 2
-  },
-  {
-    step16: 14,
-    lane: 3
-  },
-  {
-    step16: 15,
-    lane: 0,
-    isJunk: true
-  }
-];
-function clamp8(v, min, max) {
-  return Math.max(min, Math.min(max, v));
-}
-function approachMsToOsuSpeed(approachMs) {
-  return Math.round(13720 / Math.max(150, approachMs) * 10) / 10;
-}
-var ScrollSpeedModal = class {
-  rootEl;
-  callbacks;
-  isOpen;
-  isPaused;
-  previewBpm;
-  previewOriginPerfMs;
-  pausedTrackMs;
-  rafId;
-  heldLanes;
-  activeHoldsByLane;
-  clearedNoteKeys;
-  flashes;
-  canvas;
-  ctx2d;
-  canvasW;
-  canvasH;
-  msValEl;
-  speedBigEl;
-  osuEquivEl;
-  speedBadgeEl;
-  togglePlayBtn;
-  upscrollToggleEl;
-  constructor(rootEl, callbacks) {
-    this.rootEl = rootEl;
-    this.callbacks = callbacks;
-    this.isOpen = false;
-    this.isPaused = false;
-    this.previewBpm = 150;
-    this.previewOriginPerfMs = 0;
-    this.pausedTrackMs = 0;
-    this.rafId = 0;
-    this.heldLanes = [
-      false,
-      false,
-      false,
-      false
-    ];
-    this.activeHoldsByLane = [
-      null,
-      null,
-      null,
-      null
-    ];
-    this.clearedNoteKeys = /* @__PURE__ */ new Set();
-    this.flashes = [];
-    this.canvasW = 220;
-    this.canvasH = 336;
-    this.handleKeyDown = (e) => {
-      if (!this.isOpen) return;
-      if (e.code === "Escape") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        this.close();
-        return;
-      }
-      const lane = KEY_TO_LANE[e.code];
-      if (lane !== void 0) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        if (e.repeat) return;
-        this.triggerLaneTap(lane);
-        return;
-      }
-      if (e.code === "ArrowLeft" || e.code === "ArrowDown") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        const st = this.callbacks.getState();
-        this.callbacks.onChangeScrollApproachMs(clamp8(st.scrollApproachMs + 10, MIN_APPROACH_MS, MAX_APPROACH_MS));
-        this.syncUI();
-      } else if (e.code === "ArrowRight" || e.code === "ArrowUp") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        const st = this.callbacks.getState();
-        this.callbacks.onChangeScrollApproachMs(clamp8(st.scrollApproachMs - 10, MIN_APPROACH_MS, MAX_APPROACH_MS));
-        this.syncUI();
-      }
-    };
-    this.handleKeyUp = (e) => {
-      if (!this.isOpen) return;
-      const lane = KEY_TO_LANE[e.code];
-      if (lane !== void 0) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        this.triggerLaneRelease(lane);
-      }
-    };
-    this.renderLoop = () => {
-      if (!this.isOpen) return;
-      this.renderPreviewHighway();
-      this.rafId = requestAnimationFrame(this.renderLoop);
-    };
-    this.canvas = rootEl.querySelector("#scroll-canvas");
-    const c2d = this.canvas.getContext("2d");
-    if (!c2d) throw new Error("2D Canvas context unavailable for ScrollSpeedModal");
-    this.ctx2d = c2d;
-    this.msValEl = rootEl.querySelector("#scroll-ms-val");
-    this.speedBigEl = rootEl.querySelector("#scroll-big-val");
-    this.osuEquivEl = rootEl.querySelector("#scroll-osu-equiv");
-    this.speedBadgeEl = rootEl.querySelector("#scroll-tier-badge");
-    this.togglePlayBtn = rootEl.querySelector("#btn-scroll-toggle");
-    this.upscrollToggleEl = rootEl.querySelector("#scroll-upscroll-toggle");
-    this.bindEvents();
-  }
-  bindEvents() {
-    this.rootEl.querySelector("#btn-scroll-close")?.addEventListener("click", (e) => {
-      e.currentTarget.blur();
-      this.close();
-    });
-    this.rootEl.querySelector("#btn-scroll-done")?.addEventListener("click", (e) => {
-      e.currentTarget.blur();
-      this.close();
-    });
-    this.rootEl.addEventListener("click", (e) => {
-      if (e.target === this.rootEl) {
-        this.close();
-      }
-    });
-    this.rootEl.querySelectorAll("button[data-scroll-step]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        btn.blur();
-        const delta = Number(btn.dataset.scrollStep || 0);
-        const st = this.callbacks.getState();
-        const next = clamp8(Math.round(st.scrollApproachMs + delta), MIN_APPROACH_MS, MAX_APPROACH_MS);
-        this.callbacks.onChangeScrollApproachMs(next);
-        this.syncUI();
-      });
-    });
-    this.rootEl.querySelectorAll("button[data-scroll-preset]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        btn.blur();
-        const val = clamp8(Number(btn.dataset.scrollPreset || 650), MIN_APPROACH_MS, MAX_APPROACH_MS);
-        this.callbacks.onChangeScrollApproachMs(val);
-        this.syncUI();
-      });
-    });
-    this.rootEl.querySelectorAll("button[data-scroll-bpm]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        btn.blur();
-        const nextBpm = Number(btn.dataset.scrollBpm || 150);
-        if (nextBpm !== this.previewBpm) {
-          this.previewBpm = nextBpm;
-          this.previewOriginPerfMs = performance.now();
-          this.pausedTrackMs = 0;
-          this.activeHoldsByLane = [
-            null,
-            null,
-            null,
-            null
-          ];
-          this.clearedNoteKeys.clear();
-          this.syncUI();
-        }
-      });
-    });
-    this.togglePlayBtn.addEventListener("click", () => {
-      this.togglePlayBtn.blur();
-      if (this.isPaused) {
-        this.previewOriginPerfMs = performance.now() - this.pausedTrackMs;
-        this.isPaused = false;
-      } else {
-        this.pausedTrackMs = this.getTrackTimeMs();
-        this.isPaused = true;
-      }
-      this.syncUI();
-    });
-    this.upscrollToggleEl.addEventListener("change", () => {
-      this.upscrollToggleEl.blur();
-      this.callbacks.onToggleUpscroll(this.upscrollToggleEl.checked);
-      this.syncUI();
-    });
-    this.canvas.addEventListener("pointerdown", (e) => {
-      if (!this.isOpen) return;
-      e.preventDefault();
-      const rect = this.canvas.getBoundingClientRect();
-      const relX = clamp8((e.clientX - rect.left) / Math.max(1, rect.width), 0, 0.999);
-      const lane = Math.floor(relX * 4);
-      this.triggerLaneTap(lane);
-    });
-    window.addEventListener("pointerup", () => {
-      if (this.isOpen) {
-        for (let lane = 0; lane < 4; lane++) {
-          if (this.heldLanes[lane]) {
-            this.triggerLaneRelease(lane);
-          }
-        }
-      }
-    });
-    window.addEventListener("keydown", this.handleKeyDown, true);
-    window.addEventListener("keyup", this.handleKeyUp, true);
-  }
-  handleKeyDown;
-  handleKeyUp;
-  triggerLaneTap(lane) {
-    this.heldLanes[lane] = true;
-    const trackMs = this.getTrackTimeMs();
-    const st = this.callbacks.getState();
-    const beatMs = 6e4 / this.previewBpm;
-    const stepMs = beatMs / 4;
-    const barMs = stepMs * 16;
-    const centerBar = Math.floor(trackMs / barMs);
-    let hitKey = null;
-    let hitPattern = null;
-    let hitNoteMs = 0;
-    let bestErr = 145;
-    for (let bar = Math.max(0, centerBar - 1); bar <= centerBar + 1; bar++) {
-      for (let i = 0; i < PREVIEW_PATTERN.length; i++) {
-        const p = PREVIEW_PATTERN[i];
-        if (p.lane !== lane) continue;
-        const key = `${bar}_${i}`;
-        if (this.clearedNoteKeys.has(key) || this.activeHoldsByLane[lane]?.key === key) continue;
-        const noteMs = bar * barMs + p.step16 * stepMs;
-        const err = Math.abs(trackMs - noteMs);
-        if (err < bestErr) {
-          bestErr = err;
-          hitKey = key;
-          hitPattern = p;
-          hitNoteMs = noteMs;
-        }
-      }
-    }
-    const isJunkHit = Boolean(hitPattern?.isJunk);
-    if (hitKey && hitPattern) {
-      if (hitPattern.isHold && hitPattern.holdSteps) {
-        this.activeHoldsByLane[lane] = {
-          key: hitKey,
-          lane,
-          endMs: hitNoteMs + hitPattern.holdSteps * stepMs,
-          isJunk: isJunkHit
-        };
-      } else {
-        this.clearedNoteKeys.add(hitKey);
-        if (this.clearedNoteKeys.size > 160) {
-          this.clearedNoteKeys.clear();
-        }
-      }
-    }
-    const flashColor = hitKey ? isJunkHit ? "#fb923c" : "#38bdf8" : "#94a3b8";
-    this.flashes.push({
-      lane,
-      startPerfMs: performance.now(),
-      durationMs: 185,
-      color: flashColor
-    });
-    if (hitKey && st.hitsoundEnabled) {
-      const { ctx, synth: synth2 } = this.callbacks.getAudio();
-      if (ctx.state === "suspended") {
-        void ctx.resume();
-      }
-      if (isJunkHit) {
-        synth2.playSfx("hit_junk", 0.58, st.hitsoundOffsetMs);
-      } else {
-        synth2.playCalibrationHit("purePerfect", 0.58, st.hitsoundOffsetMs);
-      }
-    }
-  }
-  triggerLaneRelease(lane) {
-    this.heldLanes[lane] = false;
-    const hold = this.activeHoldsByLane[lane];
-    if (!hold) return;
-    const trackMs = this.getTrackTimeMs();
-    const st = this.callbacks.getState();
-    this.activeHoldsByLane[lane] = null;
-    this.clearedNoteKeys.add(hold.key);
-    const isOk = Math.abs(trackMs - hold.endMs) <= 190;
-    this.flashes.push({
-      lane,
-      startPerfMs: performance.now(),
-      durationMs: 185,
-      color: isOk ? hold.isJunk ? "#fb923c" : "#38bdf8" : "#f43f5e"
-    });
-    if (st.hitsoundEnabled) {
-      const { ctx, synth: synth2 } = this.callbacks.getAudio();
-      if (ctx.state === "suspended") {
-        void ctx.resume();
-      }
-      synth2.playSfx(isOk ? "hit_hold_ok" : "hit_hold_break", 0.45, st.hitsoundOffsetMs);
-    }
-  }
-  open() {
-    if (this.isOpen) return;
-    this.isOpen = true;
-    this.isPaused = false;
-    this.heldLanes = [
-      false,
-      false,
-      false,
-      false
-    ];
-    this.activeHoldsByLane = [
-      null,
-      null,
-      null,
-      null
-    ];
-    this.clearedNoteKeys.clear();
-    this.flashes = [];
-    this.pausedTrackMs = 0;
-    this.previewOriginPerfMs = performance.now();
-    this.rootEl.classList.remove("hidden");
-    this.resizeCanvas();
-    this.syncUI();
-    this.rafId = requestAnimationFrame(this.renderLoop);
-  }
-  close() {
-    if (!this.isOpen) return;
-    this.isOpen = false;
-    this.heldLanes = [
-      false,
-      false,
-      false,
-      false
-    ];
-    this.activeHoldsByLane = [
-      null,
-      null,
-      null,
-      null
-    ];
-    if (this.rafId) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = 0;
-    }
-    this.rootEl.classList.add("hidden");
-    this.callbacks.onClose?.();
-  }
-  isModalOpen() {
-    return this.isOpen;
-  }
-  getTrackTimeMs() {
-    if (this.isPaused) return this.pausedTrackMs;
-    return Math.max(0, performance.now() - this.previewOriginPerfMs);
-  }
-  syncUI() {
-    const st = this.callbacks.getState();
-    const loc = st.locale;
-    const ms = Math.round(st.scrollApproachMs);
-    const osuSpd = approachMsToOsuSpeed(ms);
-    this.msValEl.textContent = `${ms} ms`;
-    this.speedBigEl.textContent = `${ms} ms`;
-    this.osuEquivEl.textContent = t(loc, "scroll_osu_equiv", {
-      spd: osuSpd.toFixed(1)
-    });
-    this.upscrollToggleEl.checked = st.upscroll;
-    let tierKey = "scroll_tier_standard";
-    let badgeColor = "#38bdf8";
-    if (ms >= 800) {
-      tierKey = "scroll_tier_slow";
-      badgeColor = "#4ade80";
-    } else if (ms >= 550) {
-      tierKey = "scroll_tier_standard";
-      badgeColor = "#38bdf8";
-    } else if (ms >= 400) {
-      tierKey = "scroll_tier_fast";
-      badgeColor = "#fbbf24";
-    } else {
-      tierKey = "scroll_tier_hyper";
-      badgeColor = "#f43f5e";
-    }
-    this.speedBadgeEl.textContent = t(loc, tierKey);
-    this.speedBadgeEl.style.color = badgeColor;
-    this.speedBadgeEl.style.borderColor = badgeColor;
-    this.togglePlayBtn.textContent = t(loc, this.isPaused ? "scroll_btn_resume" : "scroll_btn_pause");
-    this.rootEl.querySelectorAll("button[data-scroll-preset]").forEach((btn) => {
-      const pVal = Number(btn.dataset.scrollPreset || 0);
-      btn.classList.toggle("active", Math.abs(pVal - ms) <= 5);
-    });
-    this.rootEl.querySelectorAll("button[data-scroll-bpm]").forEach((btn) => {
-      const bVal = Number(btn.dataset.scrollBpm || 150);
-      btn.classList.toggle("active", bVal === this.previewBpm);
-    });
-  }
-  resizeCanvas() {
-    const rect = this.canvas.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    const w = Math.max(180, Math.floor(rect.width || 220));
-    const h = Math.max(260, Math.floor(rect.height || 336));
-    if (this.canvas.width !== w * dpr || this.canvas.height !== h * dpr) {
-      this.canvas.width = w * dpr;
-      this.canvas.height = h * dpr;
-    }
-    this.canvasW = w;
-    this.canvasH = h;
-    this.ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-  renderLoop;
-  renderPreviewHighway() {
-    const ctx = this.ctx2d;
-    const w = this.canvasW;
-    const h = this.canvasH;
-    const st = this.callbacks.getState();
-    const trackMs = this.getTrackTimeMs();
-    const nowPerf = performance.now();
-    ctx.fillStyle = "#090d16";
-    ctx.fillRect(0, 0, w, h);
-    const padX = 12;
-    const topY = 10;
-    const botY = h - 10;
-    const highW = w - padX * 2;
-    const highH = botY - topY;
-    const laneW = highW / 4;
-    const judgeY = st.upscroll ? topY + Math.round(highH * 0.16) : topY + Math.round(highH * 0.84);
-    const travelDist = st.upscroll ? botY - judgeY : judgeY - topY;
-    const pxPerMs = travelDist / st.scrollApproachMs;
-    const timeToY = (tMs) => {
-      const dt = tMs - trackMs;
-      return st.upscroll ? judgeY + dt * pxPerMs : judgeY - dt * pxPerMs;
-    };
-    ctx.fillStyle = "#0b1120";
-    ctx.fillRect(padX, topY, highW, highH);
-    for (let lane = 0; lane < 4; lane++) {
-      if (!this.heldLanes[lane]) continue;
-      const lx = padX + lane * laneW;
-      const isOuter = lane === 0 || lane === 3;
-      const grad = ctx.createLinearGradient(lx, topY, lx, judgeY);
-      grad.addColorStop(0, "rgba(56, 189, 248, 0)");
-      grad.addColorStop(1, isOuter ? "rgba(248, 250, 252, 0.24)" : "rgba(56, 189, 248, 0.28)");
-      ctx.fillStyle = grad;
-      ctx.fillRect(lx, topY, laneW, highH);
-    }
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
-    ctx.lineWidth = 1;
-    for (let l = 1; l < 4; l++) {
-      ctx.beginPath();
-      ctx.moveTo(padX + l * laneW, topY);
-      ctx.lineTo(padX + l * laneW, botY);
-      ctx.stroke();
-    }
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(padX, topY, highW, highH);
-    ctx.clip();
-    const beatMs = 6e4 / this.previewBpm;
-    const stepMs = beatMs / 4;
-    const barMs = stepMs * 16;
-    const minVisibleMs = trackMs - 200;
-    const maxVisibleMs = trackMs + st.scrollApproachMs + 220;
-    const minBeat = Math.max(0, Math.floor(minVisibleMs / beatMs));
-    const maxBeat = Math.ceil(maxVisibleMs / beatMs);
-    for (let b = minBeat; b <= maxBeat; b++) {
-      const bt = b * beatMs;
-      const by = timeToY(bt);
-      const isBar = b % 4 === 0;
-      ctx.strokeStyle = isBar ? "rgba(148, 163, 184, 0.26)" : "rgba(148, 163, 184, 0.08)";
-      ctx.lineWidth = isBar ? 1.5 : 1;
-      ctx.beginPath();
-      ctx.moveTo(padX, by);
-      ctx.lineTo(padX + highW, by);
-      ctx.stroke();
-    }
-    ctx.fillStyle = "rgba(248, 250, 252, 0.85)";
-    ctx.fillRect(padX, judgeY - 1.5, highW, 3);
-    const noteH = 12;
-    for (let lane = 0; lane < 4; lane++) {
-      const rx = padX + lane * laneW + 3;
-      const rw = laneW - 6;
-      ctx.fillStyle = this.heldLanes[lane] ? "rgba(56, 189, 248, 0.5)" : "rgba(30, 41, 59, 0.75)";
-      ctx.strokeStyle = this.heldLanes[lane] ? "#38bdf8" : "rgba(148, 163, 184, 0.45)";
-      ctx.lineWidth = 1.5;
-      this.roundRect(rx, judgeY - noteH / 2, rw, noteH, 3, true, true);
-      ctx.font = "700 10px Inter, system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillStyle = this.heldLanes[lane] ? "#38bdf8" : "#64748b";
-      ctx.fillText(KEY_LABELS[lane], padX + lane * laneW + laneW / 2, judgeY + (st.upscroll ? -12 : 21));
-    }
-    for (let lane = 0; lane < 4; lane++) {
-      const hold = this.activeHoldsByLane[lane];
-      if (hold && trackMs > hold.endMs + 190) {
-        this.activeHoldsByLane[lane] = null;
-        this.clearedNoteKeys.add(hold.key);
-        this.flashes.push({
-          lane,
-          startPerfMs: nowPerf,
-          durationMs: 185,
-          color: "#f43f5e"
-        });
-      }
-    }
-    const minBar = Math.max(0, Math.floor((minVisibleMs - barMs) / barMs));
-    const maxBar = Math.ceil(maxVisibleMs / barMs);
-    for (let bar = minBar; bar <= maxBar; bar++) {
-      for (let i = 0; i < PREVIEW_PATTERN.length; i++) {
-        const p = PREVIEW_PATTERN[i];
-        const key = `${bar}_${i}`;
-        if (this.clearedNoteKeys.has(key)) continue;
-        const isHolding = this.activeHoldsByLane[p.lane]?.key === key;
-        const noteMs = bar * barMs + p.step16 * stepMs;
-        const endMs = p.isHold && p.holdSteps ? noteMs + p.holdSteps * stepMs : null;
-        if (!isHolding && ((endMs ?? noteMs) < trackMs - 40 || noteMs > maxVisibleMs)) continue;
-        const nx = padX + p.lane * laneW + 4;
-        const nw = laneW - 8;
-        const isOuter = p.lane === 0 || p.lane === 3;
-        const ny = isHolding ? judgeY : timeToY(noteMs);
-        const isOverhold = Boolean(isHolding && endMs !== null && trackMs > endMs);
-        if (endMs !== null) {
-          const tailY = timeToY(endMs);
-          const validBody = !isHolding || (st.upscroll ? tailY >= judgeY : tailY <= judgeY);
-          if (validBody) {
-            const bodyTop = Math.min(ny, tailY);
-            const bodyBot = Math.max(ny, tailY);
-            ctx.fillStyle = isOuter ? "rgba(248, 250, 252, 0.34)" : "rgba(56, 189, 248, 0.40)";
-            ctx.fillRect(nx + 3, bodyTop, nw - 6, bodyBot - bodyTop);
-            ctx.strokeStyle = isOuter ? "#e2e8f0" : "#38bdf8";
-            ctx.lineWidth = 1.2;
-            ctx.strokeRect(nx + 3, bodyTop, nw - 6, bodyBot - bodyTop);
-          }
-        }
-        if (isOverhold) {
-          ctx.fillStyle = "#fbbf24";
-          ctx.strokeStyle = "#fef08a";
-          ctx.lineWidth = 1.5;
-          this.roundRect(nx, ny - noteH / 2, nw, noteH, 3, true, true);
-        } else if (p.isJunk) {
-          ctx.fillStyle = "#f97316";
-          ctx.strokeStyle = "#fef08a";
-          ctx.lineWidth = 1.5;
-          this.roundRect(nx, ny - noteH / 2, nw, noteH, 3, true, true);
-        } else {
-          ctx.fillStyle = isOuter ? "#ffffff" : "#38bdf8";
-          ctx.strokeStyle = isOuter ? "#cbd5e1" : "#0284c7";
-          ctx.lineWidth = 1.2;
-          this.roundRect(nx, ny - noteH / 2, nw, noteH, 3, true, true);
-        }
-      }
-    }
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    for (let lane = 0; lane < 4; lane++) {
-      const hold = this.activeHoldsByLane[lane];
-      if (!hold) continue;
-      const cx = padX + lane * laneW + laneW / 2;
-      const pulse = 0.65 + 0.35 * Math.sin(trackMs * 0.032);
-      const rad = laneW * 0.55 * pulse;
-      const grad = ctx.createRadialGradient(cx, judgeY, 2, cx, judgeY, rad);
-      grad.addColorStop(0, "rgba(224, 242, 254, 0.72)");
-      grad.addColorStop(0.5, "rgba(56, 189, 248, 0.36)");
-      grad.addColorStop(1, "rgba(56, 189, 248, 0)");
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(cx, judgeY, rad, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-    this.flashes = this.flashes.filter((f) => nowPerf - f.startPerfMs <= f.durationMs);
-    for (const f of this.flashes) {
-      const p = clamp8((nowPerf - f.startPerfMs) / f.durationMs, 0, 1);
-      const inv = 1 - p;
-      const expand = 10 * (1 - inv * inv);
-      const cx = padX + f.lane * laneW + laneW / 2;
-      const fw = laneW - 6 + expand;
-      const fh = noteH + expand * 0.7;
-      ctx.save();
-      ctx.globalAlpha = inv * 0.85;
-      ctx.strokeStyle = f.color;
-      ctx.lineWidth = 2;
-      this.roundRect(cx - fw / 2, judgeY - fh / 2, fw, fh, 4, false, true);
-      ctx.restore();
-    }
-    ctx.restore();
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(padX, topY, highW, highH);
-  }
-  roundRect(x, y, w, h, r, fill = false, stroke = false) {
-    const ctx = this.ctx2d;
-    const rad = Math.min(r, w / 2, h / 2);
-    ctx.beginPath();
-    ctx.moveTo(x + rad, y);
-    ctx.arcTo(x + w, y, x + w, y + h, rad);
-    ctx.arcTo(x + w, y + h, x, y + h, rad);
-    ctx.arcTo(x, y + h, x, y, rad);
-    ctx.arcTo(x, y, x + w, y, rad);
-    ctx.closePath();
-    if (fill) ctx.fill();
-    if (stroke) ctx.stroke();
-  }
-};
-
 // src/web/input_manager.ts
-var KEY_TO_LANE2 = {
+var KEY_TO_LANE = {
   KeyD: 0,
   KeyF: 1,
   KeyJ: 2,
@@ -7272,7 +7327,7 @@ var InputManager = class {
         return;
       }
       if (e.repeat) return;
-      const lane = KEY_TO_LANE2[e.code];
+      const lane = KEY_TO_LANE[e.code];
       if (lane !== void 0) {
         e.preventDefault();
         this.activeKeys.add(e.code);
@@ -7286,7 +7341,7 @@ var InputManager = class {
     };
     this.handleKeyUp = (e) => {
       if (!this.enabled) return;
-      const lane = KEY_TO_LANE2[e.code];
+      const lane = KEY_TO_LANE[e.code];
       if (lane !== void 0) {
         e.preventDefault();
         this.activeKeys.delete(e.code);
@@ -7313,7 +7368,7 @@ var InputManager = class {
   releaseAll() {
     const now = performance.now();
     for (const code of Array.from(this.activeKeys)) {
-      const lane = KEY_TO_LANE2[code];
+      const lane = KEY_TO_LANE[code];
       if (lane !== void 0) {
         this.callbacks.onLaneUp(lane, now);
       }
@@ -7649,9 +7704,9 @@ var HitEffectsManager = class {
     ctx.lineTo(meanX + 4, y - 11);
     ctx.closePath();
     ctx.fill();
-    ctx.globalAlpha = 0.65;
-    ctx.font = "600 9px Inter, system-ui, sans-serif";
-    ctx.fillStyle = "#94a3b8";
+    ctx.globalAlpha = 0.72;
+    ctx.font = `700 9px ${MASTER_THEME_TOKENS.fontMono}`;
+    ctx.fillStyle = MASTER_THEME_TOKENS.colors.muted;
     ctx.textAlign = "left";
     ctx.fillText(t(locale, "hud_early"), centerX - halfW, y + 14);
     ctx.textAlign = "right";
@@ -7672,6 +7727,9 @@ var HitEffectsManager = class {
 };
 
 // src/web/renderer.ts
+var C2 = MASTER_THEME_TOKENS.colors;
+var FONT_UI = MASTER_THEME_TOKENS.fontUi;
+var FONT_MONO = MASTER_THEME_TOKENS.fontMono;
 var JUDGEMENT_LABELS = {
   purePerfect: {
     text: "PURE PERFECT",
@@ -7695,20 +7753,14 @@ var JUDGEMENT_LABELS = {
   },
   miss: {
     text: "MISS",
-    color: "#f43f5e"
+    color: "#ff3355"
   }
 };
 var TIER_COLORS = {
   skirmish: "#fbbf24",
   assault: "#fb923c",
-  overdrive: "#f43f5e"
+  overdrive: "#ff3355"
 };
-var KEY_LABELS2 = [
-  "D",
-  "F",
-  "J",
-  "K"
-];
 var BattleRenderer = class {
   canvas;
   ctx;
@@ -7730,312 +7782,473 @@ var BattleRenderer = class {
   }
   resize() {
     const rect = this.canvas.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.max(640, Math.floor(rect.width || 1160));
     const h = Math.max(520, Math.floor(rect.height || 720));
-    if (this.canvas.width !== w * dpr || this.canvas.height !== h * dpr) {
-      this.canvas.width = w * dpr;
-      this.canvas.height = h * dpr;
+    if (this.canvas.width !== Math.floor(w * dpr) || this.canvas.height !== Math.floor(h * dpr)) {
+      this.canvas.width = Math.floor(w * dpr);
+      this.canvas.height = Math.floor(h * dpr);
     }
     this.width = w;
     this.height = h;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   render(snapshot, opts) {
+    const tuning = opts.visualTuning ?? DEFAULT_VISUAL_TUNING;
+    const p0 = snapshot.players[0];
+    const p1 = snapshot.players[1];
+    drawFactionStageBackdrop(this.ctx, this.width, this.height, {
+      playerSide: tuning.playerSide,
+      gradIntensity: tuning.factionGradIntensity,
+      timeMs: Math.max(0, snapshot.timeMs),
+      p0AttackBank: p0.attackBank,
+      p1AttackBank: p1.attackBank,
+      topBarH: MASTER_THEME_TOKENS.arenaV3.topBarH,
+      backgroundImage: opts.backgroundImage
+    });
+    if (tuning.battleLayout === "v0_classic") {
+      this.renderV0ClassicArena(snapshot, opts, tuning);
+    } else {
+      this.renderV3ClashArena(snapshot, opts, tuning);
+    }
+  }
+  // ===========================================================================
+  // MASTER DEFAULT: V3 BROADCAST CENTRAL CLASH TOWER (LEFT 1P BLUE vs RIGHT 2P RED)
+  // ===========================================================================
+  renderV3ClashArena(snapshot, opts, tuning) {
     const ctx = this.ctx;
     const w = this.width;
     const h = this.height;
-    ctx.fillStyle = "#090d16";
-    ctx.fillRect(0, 0, w, h);
-    if (opts.backgroundImage && opts.backgroundImage.complete && opts.backgroundImage.naturalWidth > 0) {
-      const iw = opts.backgroundImage.naturalWidth;
-      const ih = opts.backgroundImage.naturalHeight;
-      const scale = Math.max(w / iw, h / ih);
-      const dw = iw * scale;
-      const dh = ih * scale;
+    const p0 = snapshot.players[0];
+    const p1 = snapshot.players[1];
+    const isLeftYou = tuning.playerSide === "left";
+    const you = isLeftYou ? p0 : p1;
+    const opp = isLeftYou ? p1 : p0;
+    const interactiveYou = opts.interactiveYou ?? true;
+    const chamfer = resolveChamferMetrics(tuning.chamferPreset);
+    const topH = MASTER_THEME_TOKENS.arenaV3.topBarH;
+    this.drawV3TopBar(snapshot, w, topH, isLeftYou, interactiveYou, opts);
+    const crestH = MASTER_THEME_TOKENS.arenaV3.crestH;
+    const crestY = topH + 10;
+    const playTop = crestY + crestH + 6;
+    const playH = Math.max(240, h - playTop - 22);
+    const towerW = Math.min(MASTER_THEME_TOKENS.arenaV3.towerMaxW, Math.max(MASTER_THEME_TOKENS.arenaV3.towerMinW, Math.floor(w * MASTER_THEME_TOKENS.arenaV3.towerWidthRatio)));
+    const towerX = Math.floor((w - towerW) / 2);
+    const gap = Math.min(20, Math.max(10, Math.floor(w * 0.015)));
+    const leftAvail = towerX - gap - 18;
+    const rightAvail = w - (towerX + towerW + gap) - 18;
+    const leftW = Math.max(148, Math.min(isLeftYou ? MASTER_THEME_TOKENS.arenaV3.primaryHighwayMaxW : MASTER_THEME_TOKENS.arenaV3.secondaryHighwayMaxW, leftAvail));
+    const rightW = Math.max(148, Math.min(!isLeftYou ? MASTER_THEME_TOKENS.arenaV3.primaryHighwayMaxW : MASTER_THEME_TOKENS.arenaV3.secondaryHighwayMaxW, rightAvail));
+    const leftX = towerX - gap - leftW;
+    const rightX = towerX + towerW + gap;
+    this.drawFactionCrest(leftX, crestY, leftW, crestH, `1P \xB7 ${p0.label.toUpperCase()}`, isLeftYou && interactiveYou, C2.blue1P, Math.round(chamfer.panelCutPx * 0.6));
+    this.drawFactionCrest(rightX, crestY, rightW, crestH, `2P \xB7 ${p1.label.toUpperCase()}`, !isLeftYou && interactiveYou, C2.red2P, Math.round(chamfer.panelCutPx * 0.6));
+    this.drawHighway(p0, leftX, playTop, leftW, playH, snapshot, opts, tuning, {
+      isPrimary: isLeftYou,
+      isMini: !isLeftYou && leftW < 195,
+      factionCol: C2.blue1P
+    });
+    this.drawHighway(p1, rightX, playTop, rightW, playH, snapshot, opts, tuning, {
+      isPrimary: !isLeftYou,
+      isMini: isLeftYou && rightW < 195,
+      factionCol: C2.red2P
+    });
+    drawF1ArmorFrame(ctx, towerX, crestY, towerW, crestH + 6 + playH, {
+      accent: C2.volt,
+      border: C2.voltBorder,
+      fill: "rgba(13, 19, 29, 0.94)",
+      cutPx: chamfer.panelCutPx
+    });
+    const tTop = crestY + 12;
+    const youDelta = you.score.matchScore - opp.score.matchScore;
+    ctx.textAlign = "center";
+    ctx.font = `700 9px ${FONT_MONO}`;
+    ctx.fillStyle = C2.muted;
+    ctx.fillText(t(opts.locale, "hud_score_delta"), w / 2, tTop + 8);
+    ctx.font = `900 18px ${FONT_MONO}`;
+    ctx.fillStyle = youDelta >= 0 ? C2.volt : C2.red2P;
+    ctx.fillText(`${youDelta >= 0 ? "+" : ""}${youDelta.toFixed(2)}%`, w / 2, tTop + 29);
+    const tugX = towerX + 14;
+    const tugW = towerW - 28;
+    const tugY = tTop + 37;
+    const p0Share = Math.max(0.16, Math.min(0.84, 0.5 + (p0.score.matchScore - p1.score.matchScore) * 0.08));
+    ctx.fillStyle = C2.blue1P;
+    ctx.fillRect(tugX, tugY, Math.max(2, tugW * p0Share - 1), 5);
+    ctx.fillStyle = C2.red2P;
+    ctx.fillRect(tugX + tugW * p0Share + 1, tugY, Math.max(2, tugW * (1 - p0Share) - 1), 5);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(tugX + tugW * p0Share - 1, tugY - 2, 2, 9);
+    const inY = tugY + 16;
+    const colW = Math.floor((towerW - 34) / 2);
+    const c1X = towerX + 12;
+    const c2X = towerX + towerW - 12 - colW;
+    const drawInBadge = (bx, pObj) => {
+      const amt = pObj.pendingIncomingTotal;
+      const soonest = pObj.incomingQueue.length > 0 ? Math.min(...pObj.incomingQueue.map((pk) => pk.settleAtMs)) : Infinity;
+      const remMs = Math.max(0, soonest - snapshot.timeMs);
+      const urgent = amt > 0 && remMs < 900;
+      const flash = urgent && Math.floor(Math.max(0, snapshot.timeMs) / 110) % 2 === 0;
       ctx.save();
-      ctx.globalAlpha = 0.22;
-      ctx.drawImage(opts.backgroundImage, (w - dw) / 2, (h - dh) / 2, dw, dh);
+      ctx.fillStyle = amt > 0 ? flash ? "rgba(239, 68, 68, 0.45)" : urgent ? "rgba(220, 38, 38, 0.34)" : "rgba(255, 122, 26, 0.22)" : "rgba(30, 41, 59, 0.45)";
+      ctx.fillRect(bx, inY, colW, 28);
+      ctx.fillStyle = amt > 0 ? urgent ? C2.red2P : C2.junk : C2.muted;
+      ctx.fillRect(bx, inY, colW, 2);
+      ctx.font = `800 10px ${FONT_MONO}`;
+      ctx.textAlign = "center";
+      ctx.fillText(`IN ${amt}`, bx + colW / 2, inY + 14);
+      ctx.font = `600 8.5px ${FONT_MONO}`;
+      ctx.fillStyle = amt > 0 ? "#fef3c7" : C2.muted;
+      ctx.fillText(amt > 0 ? `${(remMs / 1e3).toFixed(1)}s` : pObj.activeJunkCount > 0 ? `${pObj.activeJunkCount} JUNK` : "CLEAR", bx + colW / 2, inY + 24);
       ctx.restore();
-      ctx.fillStyle = "rgba(9, 13, 22, 0.68)";
-      ctx.fillRect(0, 0, w, h);
+    };
+    drawInBadge(c1X, p0);
+    drawInBadge(c2X, p1);
+    const gTop = inY + 38;
+    const gBot = playTop + playH - 66;
+    const gH = Math.max(84, gBot - gTop);
+    drawF1SlantedGaugeCells(ctx, c1X, gTop, colW, gH, p0.attackBank, p0.maxBank, C2.blue1P, 1, chamfer.cutScale);
+    drawF1SlantedGaugeCells(ctx, c2X, gTop, colW, gH, p1.attackBank, p1.maxBank, C2.red2P, -1, chamfer.cutScale);
+    const chY = gBot + 5;
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(c1X, chY, colW, 4);
+    ctx.fillRect(c2X, chY, colW, 4);
+    if (p0.attackCharge > 0) {
+      ctx.fillStyle = C2.blue1P;
+      ctx.fillRect(c1X, chY, Math.max(3, colW * p0.attackCharge), 4);
     }
-    const bgGrad = ctx.createRadialGradient(w * 0.42, h * 0.45, 40, w * 0.42, h * 0.45, w * 0.65);
-    bgGrad.addColorStop(0, "rgba(30, 58, 138, 0.14)");
-    bgGrad.addColorStop(1, "rgba(9, 13, 22, 0)");
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, w, h);
-    this.drawTopBar(snapshot, w, opts.locale);
-    const p1 = snapshot.players[0];
-    const p2 = snapshot.players[1];
-    const playTop = 76;
-    const playBottom = h - 24;
-    const playH = playBottom - playTop;
-    const highwayW = Math.min(352, Math.floor(w * 0.31));
+    if (p1.attackCharge > 0) {
+      ctx.fillStyle = C2.red2P;
+      ctx.fillRect(c2X, chY, Math.max(3, colW * p1.attackCharge), 4);
+    }
+    ctx.font = `800 11px ${FONT_MONO}`;
+    ctx.textAlign = "center";
+    ctx.fillStyle = C2.blue1P;
+    ctx.fillText(`${p0.attackBank} AP`, c1X + colW / 2, chY + 19);
+    ctx.fillStyle = C2.red2P;
+    ctx.fillText(`${p1.attackBank} AP`, c2X + colW / 2, chY + 19);
+    ctx.font = `600 9px ${FONT_MONO}`;
+    ctx.fillStyle = "#fbbf24";
+    ctx.fillText(`\u26A1${p0.combatStreak}`, c1X + colW / 2, chY + 32);
+    ctx.fillText(`\u26A1${p1.combatStreak}`, c2X + colW / 2, chY + 32);
+    const spY = playTop + playH - 14;
+    const youTier = you.attackBank >= 11 ? "overdrive" : you.attackBank >= 6 ? "assault" : "skirmish";
+    ctx.font = `900 10px ${FONT_MONO}`;
+    ctx.textAlign = "center";
+    if (snapshot.attacksLocked) {
+      ctx.fillStyle = C2.muted;
+      ctx.fillText(t(opts.locale, "hud_locked"), w / 2, spY);
+    } else if (you.canFireDefensive) {
+      ctx.fillStyle = C2.volt;
+      const lbl = `${t(opts.locale, "hud_space_key")} ${t(opts.locale, "hud_space_cancel")}`;
+      ctx.fillText(isLeftYou ? `\u25C0 ${lbl}` : `${lbl} \u25B6`, w / 2, spY);
+    } else if (you.canFireOffensive) {
+      ctx.fillStyle = TIER_COLORS[youTier];
+      const lbl = `${t(opts.locale, "hud_space_key")} ${t(opts.locale, `hud_tier_${youTier}`)}`;
+      ctx.fillText(isLeftYou ? `\u25C0 ${lbl}` : `${lbl} \u25B6`, w / 2, spY);
+    } else {
+      ctx.fillStyle = C2.muted;
+      ctx.fillText(t(opts.locale, "hud_build_ap"), w / 2, spY);
+    }
+    this.drawV3CombatEffects(snapshot, leftX + leftW, rightX, playTop + playH * 0.48, opts.locale);
+    if (snapshot.timeMs < 0) {
+      const targetX = isLeftYou ? leftX : rightX;
+      const targetW = isLeftYou ? leftW : rightW;
+      this.drawCountdownOverlay(snapshot, targetX, playTop, targetW, playH, opts, isLeftYou ? C2.blue1P : C2.red2P);
+    }
+  }
+  drawV3TopBar(snapshot, w, topH, isLeftYou, interactiveYou, opts) {
+    const ctx = this.ctx;
+    const p0 = snapshot.players[0];
+    const p1 = snapshot.players[1];
+    ctx.fillStyle = "rgba(12, 17, 26, 0.92)";
+    ctx.fillRect(0, 0, w, topH);
+    ctx.fillStyle = C2.blue1P;
+    ctx.fillRect(0, topH - 2, w * 0.34, isLeftYou ? 2.5 : 1.5);
+    ctx.fillStyle = C2.red2P;
+    ctx.fillRect(w * 0.66, topH - 2, w * 0.34, !isLeftYou ? 2.5 : 1.5);
+    ctx.fillStyle = "rgba(148, 163, 184, 0.22)";
+    ctx.fillRect(w * 0.34, topH - 1, w * 0.32, 1);
+    ctx.textAlign = "left";
+    ctx.font = `900 15px ${FONT_MONO}`;
+    ctx.fillStyle = C2.blue1P;
+    const p0ScoreText = `1P  ${p0.score.matchScore.toFixed(2)}%`;
+    ctx.fillText(p0ScoreText, 16, 25);
+    if (isLeftYou && interactiveYou) {
+      const badgeX = 16 + ctx.measureText(p0ScoreText).width + 10;
+      ctx.fillStyle = C2.volt;
+      ctx.fillRect(badgeX, 12, 38, 16);
+      ctx.fillStyle = C2.voltInk;
+      ctx.font = `900 10px ${FONT_MONO}`;
+      ctx.textAlign = "center";
+      ctx.fillText(t(opts.locale, "hud_you"), badgeX + 19, 23.5);
+      ctx.textAlign = "left";
+    }
+    ctx.font = `600 10px ${FONT_MONO}`;
+    ctx.fillStyle = C2.muted;
+    ctx.fillText(`COMBO ${p0.chartCombo} \xB7 LEAK -${p0.score.junkLeakagePct.toFixed(2)}% \xB7 NPS ${p0.localMergedNPS}`, 16, 44);
+    ctx.textAlign = "right";
+    ctx.font = `900 15px ${FONT_MONO}`;
+    ctx.fillStyle = C2.red2P;
+    const p1ScoreText = `${p1.score.matchScore.toFixed(2)}%  2P`;
+    ctx.fillText(p1ScoreText, w - 16, 25);
+    if (!isLeftYou && interactiveYou) {
+      const badgeW = 38;
+      const badgeX = w - 16 - ctx.measureText(p1ScoreText).width - 10 - badgeW;
+      ctx.fillStyle = C2.volt;
+      ctx.fillRect(badgeX, 12, badgeW, 16);
+      ctx.fillStyle = C2.voltInk;
+      ctx.font = `900 10px ${FONT_MONO}`;
+      ctx.textAlign = "center";
+      ctx.fillText(t(opts.locale, "hud_you"), badgeX + badgeW / 2, 23.5);
+      ctx.textAlign = "right";
+    }
+    ctx.font = `600 10px ${FONT_MONO}`;
+    ctx.fillStyle = C2.muted;
+    ctx.fillText(`NPS ${p1.localMergedNPS} \xB7 LEAK -${p1.score.junkLeakagePct.toFixed(2)}% \xB7 COMBO ${p1.chartCombo}`, w - 16, 44);
+    ctx.textAlign = "center";
+    ctx.font = `800 12px ${FONT_UI}`;
+    ctx.fillStyle = C2.text;
+    const starStr = snapshot.song.starRating !== void 0 ? ` \u2605${snapshot.song.starRating.toFixed(2)}` : "";
+    const titleStr = `${snapshot.song.title}${starStr} (${snapshot.song.bpm} BPM)`;
+    ctx.fillText(titleStr, w / 2, 20);
+    const barW = Math.min(310, w * 0.3);
+    const barX = (w - barW) / 2;
+    const barY = 27;
+    const progress = Math.max(0, Math.min(1, snapshot.timeMs / Math.max(1, snapshot.durationMs)));
+    const cutoffFrac = Math.max(0, Math.min(1, snapshot.attackCutoffMs / Math.max(1, snapshot.durationMs)));
+    ctx.fillStyle = "rgba(148, 163, 184, 0.22)";
+    ctx.fillRect(barX, barY, barW, 5);
+    ctx.fillStyle = snapshot.attacksLocked ? C2.cutoff : C2.volt;
+    ctx.fillRect(barX, barY, barW * progress, 5);
+    const cutoffX = barX + barW * cutoffFrac;
+    ctx.fillStyle = C2.cutoff;
+    ctx.fillRect(cutoffX - 1, barY - 3, 2.5, 11);
+    const timeLeftSec = Math.max(0, Math.ceil((snapshot.durationMs - snapshot.timeMs) / 1e3));
+    const cutoffLeftSec = Math.max(0, Math.ceil((snapshot.attackCutoffMs - snapshot.timeMs) / 1e3));
+    ctx.font = `600 9.5px ${FONT_MONO}`;
+    ctx.fillStyle = snapshot.attacksLocked ? C2.cutoff : C2.muted;
+    ctx.fillText(snapshot.attacksLocked ? t(opts.locale, "hud_final_stretch") : t(opts.locale, "hud_time_left", {
+      sec: timeLeftSec,
+      cut: cutoffLeftSec
+    }), w / 2, 48);
+  }
+  drawFactionCrest(x, y, w, h, label, isYou, factionCol, cutPx) {
+    const ctx = this.ctx;
+    drawF1ArmorFrame(ctx, x, y, w, h, {
+      accent: isYou ? C2.volt : factionCol,
+      border: isYou ? factionCol : "rgba(148, 163, 184, 0.32)",
+      fill: isYou ? factionCol === C2.red2P ? "rgba(65, 16, 28, 0.90)" : "rgba(10, 38, 58, 0.90)" : "rgba(17, 23, 34, 0.88)",
+      cutPx,
+      reticles: false
+    });
+    ctx.save();
+    ctx.font = `800 11px ${FONT_MONO}`;
+    ctx.textAlign = "left";
+    ctx.fillStyle = factionCol;
+    const maxLabel = label.length > 22 ? `${label.slice(0, 21)}\u2026` : label;
+    ctx.fillText(maxLabel, x + 10, y + 16);
+    if (isYou) {
+      const bw = 42;
+      ctx.fillStyle = C2.volt;
+      ctx.fillRect(x + w - bw - 10, y + 5, bw, 14);
+      ctx.fillStyle = C2.voltInk;
+      ctx.font = `900 10px ${FONT_MONO}`;
+      ctx.textAlign = "center";
+      ctx.fillText("YOU", x + w - bw / 2 - 10, y + 15.5);
+    } else {
+      ctx.font = `700 9.5px ${FONT_MONO}`;
+      ctx.textAlign = "right";
+      ctx.fillStyle = C2.muted;
+      ctx.fillText("RIVAL", x + w - 10, y + 15.5);
+    }
+    ctx.restore();
+  }
+  drawV3CombatEffects(snapshot, leftRightEdge, rightLeftEdge, midY, locale) {
+    const ctx = this.ctx;
+    const cx = (leftRightEdge + rightLeftEdge) / 2;
+    for (const ef of snapshot.effects) {
+      const age = snapshot.timeMs - ef.timeMs;
+      if (age < 0 || age > 950) continue;
+      const prog = age / 950;
+      const alpha = Math.max(0, 1 - prog);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (ef.type === "attack_canceled") {
+        ctx.strokeStyle = C2.volt;
+        ctx.lineWidth = 2.5;
+        drawDiamond(ctx, cx, midY, 16 + prog * 44, false, true);
+        ctx.font = `900 12px ${FONT_MONO}`;
+        ctx.textAlign = "center";
+        ctx.fillStyle = C2.volt;
+        ctx.fillText(t(locale, "hud_shield_cancel", {
+          amount: ef.amount
+        }), cx, midY - 22 - prog * 18);
+      } else if (ef.type === "attack_sent") {
+        const fromLeft = ef.playerIndex === 0;
+        const x0 = fromLeft ? leftRightEdge : rightLeftEdge;
+        const x1 = fromLeft ? rightLeftEdge : leftRightEdge;
+        const curX = x0 + (x1 - x0) * Math.min(1, prog * 1.45);
+        const col = fromLeft ? C2.blue1P : C2.red2P;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = ef.tier === "overdrive" ? 5 : ef.tier === "assault" ? 3.5 : 2.5;
+        ctx.beginPath();
+        ctx.moveTo(x0, midY);
+        ctx.lineTo(curX, midY);
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        drawDiamond(ctx, curX, midY, 6, true, false);
+      }
+      ctx.restore();
+    }
+  }
+  // ===========================================================================
+  // SELECTABLE FALLBACK: V0 CLASSIC SINGLE-FOCUS ARENA (UPGRADED WITH F1 + N1)
+  // ===========================================================================
+  renderV0ClassicArena(snapshot, opts, tuning) {
+    const ctx = this.ctx;
+    const w = this.width;
+    const h = this.height;
+    const youIdx = getPlayerIndexForSide(tuning.playerSide);
+    const oppIdx = 1 - youIdx;
+    const you = snapshot.players[youIdx];
+    const opp = snapshot.players[oppIdx];
+    const isLeftYou = tuning.playerSide === "left";
+    const youCol = isLeftYou ? C2.blue1P : C2.red2P;
+    const oppCol = isLeftYou ? C2.red2P : C2.blue1P;
+    const chamfer = resolveChamferMetrics(tuning.chamferPreset);
+    const topH = MASTER_THEME_TOKENS.arenaV3.topBarH;
+    this.drawV3TopBar(snapshot, w, topH, isLeftYou, opts.interactiveYou ?? true, opts);
+    const playTop = topH + 14;
+    const playH = Math.max(240, h - playTop - 20);
+    const highwayW = Math.min(340, Math.floor(w * 0.3));
     const highwayX = Math.floor(w * 0.41 - highwayW / 2);
     const garbageW = 54;
-    const garbageX = highwayX - garbageW - 18;
-    const bankW = 78;
-    const bankX = highwayX + highwayW + 18;
-    const statsW = garbageX - 28;
-    if (statsW >= 130) {
-      this.drawPlayerScoreCard(p1, 18, playTop + 12, statsW, snapshot, opts.locale);
+    const garbageX = highwayX - garbageW - 14;
+    const bankW = 74;
+    const bankX = highwayX + highwayW + 14;
+    const statsW = garbageX - 24;
+    if (statsW >= 136) {
+      drawF1ArmorFrame(ctx, 14, playTop + 6, statsW, 256, {
+        accent: youCol,
+        border: youCol,
+        cutPx: chamfer.panelCutPx
+      });
+      ctx.textAlign = "left";
+      ctx.font = `800 12px ${FONT_MONO}`;
+      ctx.fillStyle = youCol;
+      ctx.fillText(you.label.toUpperCase(), 26, playTop + 30);
+      ctx.font = `900 26px ${FONT_MONO}`;
+      ctx.fillStyle = C2.text;
+      ctx.fillText(`${you.score.matchScore.toFixed(2)}%`, 26, playTop + 62);
+      ctx.font = `600 11px ${FONT_MONO}`;
+      ctx.fillStyle = C2.muted;
+      ctx.fillText(t(opts.locale, "hud_orig_chart", {
+        val: you.score.chartScore.toFixed(2)
+      }), 26, playTop + 86);
+      ctx.fillStyle = you.score.junkLeakagePct > 0 ? C2.red2P : "#4ade80";
+      ctx.fillText(t(opts.locale, "hud_junk_leak", {
+        val: you.score.junkLeakagePct.toFixed(2)
+      }), 26, playTop + 106);
+      ctx.fillStyle = C2.text;
+      ctx.fillText(`COMBO ${you.chartCombo}  |  \u26A1${you.combatStreak}`, 26, playTop + 136);
+      ctx.fillStyle = C2.muted;
+      ctx.fillText(t(opts.locale, "hud_local_nps", {
+        merged: you.localMergedNPS,
+        base: you.localOriginalNPS
+      }), 26, playTop + 162);
+      ctx.fillStyle = C2.junk;
+      ctx.fillText(t(opts.locale, "hud_junk_cleared", {
+        cleared: you.score.junkPerfect + you.score.junkGreat,
+        total: you.score.junkReceived
+      }), 26, playTop + 184);
+      ctx.fillStyle = C2.muted;
+      ctx.fillText(t(opts.locale, "hud_ap_sent_cancel", {
+        sent: you.telemetry.totalAPSent,
+        canceled: you.telemetry.totalAPCanceled
+      }), 26, playTop + 206);
     }
-    this.drawGarbageBar(p1, garbageX, playTop + 8, garbageW, playH - 16, snapshot.timeMs, opts.locale);
-    this.drawHighway(p1, highwayX, playTop, highwayW, playH, snapshot, opts, false);
-    this.drawAttackBankGauge(p1, bankX, playTop + 8, bankW, playH - 16, snapshot, opts.locale);
-    const oppAreaX = bankX + bankW + 34;
-    const oppAreaW = w - oppAreaX - 18;
-    if (oppAreaW >= 210) {
-      this.drawOpponentZone(p2, oppAreaX, playTop, oppAreaW, playH, snapshot, opts);
-    }
-    this.drawCombatEffects(snapshot, highwayX, highwayW, oppAreaX, oppAreaW, playTop + playH * 0.48, opts.locale);
-    if (snapshot.timeMs < 0) {
-      const sec = Math.ceil(Math.abs(snapshot.timeMs) / 1e3);
-      ctx.save();
-      ctx.fillStyle = "rgba(9, 13, 22, 0.56)";
-      ctx.fillRect(highwayX, playTop, highwayW, playH);
-      ctx.textAlign = "center";
-      ctx.font = "800 18px Inter, system-ui, sans-serif";
-      ctx.fillStyle = "#f8fafc";
-      ctx.fillText(`${snapshot.song.title} \u2014 ${snapshot.song.bpm} BPM`, highwayX + highwayW / 2, playTop + playH * 0.28);
-      if (opts.matchBanner) {
-        ctx.font = "700 11px Inter, system-ui, sans-serif";
-        ctx.fillStyle = "#fbbf24";
-        ctx.fillText(opts.matchBanner, highwayX + highwayW / 2, playTop + playH * 0.33);
-      }
-      ctx.font = "800 56px Inter, system-ui, sans-serif";
-      ctx.fillStyle = "#38bdf8";
-      ctx.fillText(sec > 0 ? String(sec) : "GO!", highwayX + highwayW / 2, playTop + playH * 0.46);
-      ctx.font = "600 13px Inter, system-ui, sans-serif";
-      ctx.fillStyle = "#cbd5e1";
-      ctx.fillText(t(opts.locale, "hud_countdown_hint"), highwayX + highwayW / 2, playTop + playH * 0.54);
-      ctx.restore();
-    }
-  }
-  drawTopBar(snapshot, w, locale) {
-    const ctx = this.ctx;
-    ctx.fillStyle = "#0f172a";
-    ctx.fillRect(0, 0, w, 66);
-    ctx.fillStyle = "rgba(148, 163, 184, 0.16)";
-    ctx.fillRect(0, 65, w, 1);
-    const barX = Math.floor(w * 0.27);
-    const barW = Math.floor(w * 0.46);
-    const leftMaxW = Math.max(120, barX - 30);
-    ctx.font = "700 15px Inter, system-ui, sans-serif";
-    ctx.fillStyle = "#f8fafc";
-    ctx.textAlign = "left";
-    ctx.fillText(snapshot.song.title, 18, 25, leftMaxW);
-    const diffLabel = t(locale, `diff_${snapshot.song.difficulty}`);
-    const odVal = snapshot.timing?.overallDifficulty ?? snapshot.song.overallDifficulty ?? 8;
-    const starTag = `\u2605 ${snapshot.song.starRating.toFixed(2)} \u2022 OD ${odVal.toFixed(1)}`;
-    ctx.font = "500 12px Inter, system-ui, sans-serif";
-    ctx.fillStyle = snapshot.song.accentColor || "#94a3b8";
-    const starW = ctx.measureText(starTag).width;
-    ctx.fillText(starTag, 18, 44, leftMaxW);
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(` \u2022 ${snapshot.song.bpm} BPM \u2022 ${snapshot.song.versionName ?? diffLabel} \u2022 ${snapshot.song.subtitle}`, 18 + starW, 44, Math.max(60, leftMaxW - starW));
-    const barY = 18;
-    const barH = 10;
-    ctx.fillStyle = "#1e293b";
-    this.roundRect(barX, barY, barW, barH, 5, true);
-    const prog = Math.max(0, Math.min(1, snapshot.timeMs / Math.max(1, snapshot.durationMs)));
-    ctx.fillStyle = snapshot.attacksLocked ? "#f43f5e" : "#38bdf8";
-    if (prog > 0) {
-      this.roundRect(barX, barY, Math.max(6, barW * prog), barH, 5, true);
-    }
-    const cutoffFrac = Math.max(0, Math.min(1, snapshot.attackCutoffMs / Math.max(1, snapshot.durationMs)));
-    const cutoffX = barX + barW * cutoffFrac;
-    ctx.fillStyle = "#fbbf24";
-    ctx.fillRect(cutoffX - 1, barY - 3, 2, barH + 6);
-    ctx.font = "600 11px Inter, system-ui, sans-serif";
+    drawF1ArmorFrame(ctx, garbageX, playTop + 6, garbageW, playH - 12, {
+      accent: C2.junk,
+      border: you.pendingIncomingTotal > 0 ? C2.junk : C2.border,
+      cutPx: Math.round(chamfer.panelCutPx * 0.7),
+      reticles: false
+    });
     ctx.textAlign = "center";
-    if (snapshot.attacksLocked) {
-      ctx.fillStyle = "#fb7185";
-      ctx.fillText(t(locale, "hud_final_stretch"), barX + barW / 2, 46);
-    } else {
-      const remSec = Math.max(0, Math.ceil((snapshot.durationMs - snapshot.timeMs) / 1e3));
-      const cutSec = Math.max(0, Math.ceil((snapshot.attackCutoffMs - snapshot.timeMs) / 1e3));
-      ctx.fillStyle = "#94a3b8";
-      ctx.fillText(t(locale, "hud_time_left", {
-        sec: remSec,
-        cut: cutSec
-      }), barX + barW / 2, 46);
-    }
-    const p1Score = snapshot.players[0].score.matchScore;
-    const p2Score = snapshot.players[1].score.matchScore;
-    ctx.textAlign = "right";
-    ctx.font = "700 15px Inter, system-ui, sans-serif";
-    ctx.fillStyle = p1Score >= p2Score ? "#38bdf8" : "#cbd5e1";
-    ctx.fillText(`${p1Score.toFixed(2)}%`, w - 130, 29);
-    ctx.fillStyle = "#64748b";
-    ctx.fillText(t(locale, "hud_vs"), w - 98, 29);
-    ctx.fillStyle = p2Score > p1Score ? "#f43f5e" : "#cbd5e1";
-    ctx.fillText(`${p2Score.toFixed(2)}%`, w - 18, 29);
-    ctx.font = "500 11px Inter, system-ui, sans-serif";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(t(locale, "hud_match_score"), w - 18, 47);
-  }
-  drawPlayerScoreCard(p, x, y, w, snapshot, locale) {
-    const ctx = this.ctx;
-    ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
-    ctx.lineWidth = 1;
-    this.roundRect(x, y, w, 290, 10, true, true);
-    ctx.textAlign = "left";
-    ctx.font = "700 13px Inter, system-ui, sans-serif";
-    ctx.fillStyle = "#38bdf8";
-    ctx.fillText(p.label.toUpperCase(), x + 14, y + 26);
-    ctx.font = "800 28px Inter, system-ui, sans-serif";
-    ctx.fillStyle = "#f8fafc";
-    ctx.fillText(`${p.score.matchScore.toFixed(2)}%`, x + 14, y + 60);
-    ctx.font = "500 12px Inter, system-ui, sans-serif";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(t(locale, "hud_orig_chart", {
-      val: p.score.chartScore.toFixed(2)
-    }), x + 14, y + 84);
-    ctx.fillStyle = p.score.junkLeakagePct > 0 ? "#fb7185" : "#4ade80";
-    ctx.fillText(t(locale, "hud_junk_leak", {
-      val: p.score.junkLeakagePct.toFixed(2)
-    }), x + 14, y + 104);
-    ctx.fillStyle = "rgba(30, 41, 59, 0.75)";
-    this.roundRect(x + 12, y + 120, w - 24, 62, 8, true);
-    ctx.font = "600 10px Inter, system-ui, sans-serif";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(t(locale, "hud_chart_combo"), x + 22, y + 140);
-    ctx.font = "700 22px Inter, system-ui, sans-serif";
-    ctx.fillStyle = "#f8fafc";
-    ctx.fillText(String(p.chartCombo), x + 22, y + 168);
-    ctx.textAlign = "right";
-    ctx.font = "600 10px Inter, system-ui, sans-serif";
-    ctx.fillStyle = "#fbbf24";
-    ctx.fillText(t(locale, "hud_streak"), x + w - 22, y + 140);
-    ctx.font = "700 22px Inter, system-ui, sans-serif";
-    ctx.fillText(String(p.combatStreak), x + w - 22, y + 168);
-    ctx.textAlign = "left";
-    ctx.font = "500 12px Inter, system-ui, sans-serif";
-    ctx.fillStyle = "#cbd5e1";
-    ctx.fillText(t(locale, "hud_local_nps", {
-      merged: p.localMergedNPS,
-      base: p.localOriginalNPS
-    }), x + 14, y + 208);
-    ctx.fillStyle = "#fb923c";
-    ctx.fillText(t(locale, "hud_junk_cleared", {
-      cleared: p.score.junkPerfect + p.score.junkGreat,
-      total: p.score.junkReceived
-    }), x + 14, y + 228);
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(t(locale, "hud_ap_sent_cancel", {
-      sent: p.telemetry.totalAPSent,
-      canceled: p.telemetry.totalAPCanceled
-    }), x + 14, y + 248);
-    const timeMs = snapshot.timeMs;
-    if (p.activeJunkCount > 0 && timeMs > 0) {
-      ctx.fillStyle = "#fb923c";
-      ctx.font = "700 12px Inter, system-ui, sans-serif";
-      ctx.fillText(t(locale, "hud_junk_active", {
-        count: p.activeJunkCount
-      }), x + 14, y + 272);
-    }
-  }
-  drawGarbageBar(p, x, y, w, h, timeMs, locale) {
-    const ctx = this.ctx;
-    ctx.fillStyle = "#0f172a";
-    ctx.strokeStyle = p.pendingIncomingTotal > 0 ? "rgba(249, 115, 22, 0.7)" : "rgba(148, 163, 184, 0.22)";
-    ctx.lineWidth = 1.5;
-    this.roundRect(x, y, w, h, 8, true, true);
-    ctx.textAlign = "center";
-    ctx.font = "700 10px Inter, system-ui, sans-serif";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(t(locale, "hud_incoming"), x + w / 2, y + 16);
-    ctx.font = "800 16px Inter, system-ui, sans-serif";
-    ctx.fillStyle = p.pendingIncomingTotal > 0 ? "#fb923c" : "#475569";
-    ctx.fillText(String(p.pendingIncomingTotal), x + w / 2, y + 34);
-    const barBottom = y + h - 10;
-    const usableH = h - 54;
-    const maxDisplayAP = 20;
-    const pxPerAP = usableH / maxDisplayAP;
-    let cursorY = barBottom;
-    const packets = p.incomingQueue.slice().sort((a, b) => a.settleAtMs - b.settleAtMs);
-    for (const pkt of packets) {
-      const segH = Math.max(14, Math.min(cursorY - (y + 44), pkt.remainingAmount * pxPerAP - 3));
-      if (segH < 8) break;
-      const topY = cursorY - segH;
-      const remMs = Math.max(0, pkt.settleAtMs - timeMs);
-      const urgent = remMs < 850;
-      const flash = urgent && Math.floor(timeMs / 110) % 2 === 0;
-      ctx.fillStyle = flash ? "#ef4444" : urgent ? "#dc2626" : "#f97316";
-      this.roundRect(x + 6, topY, w - 12, segH, 4, true);
+    ctx.font = `700 9px ${FONT_MONO}`;
+    ctx.fillStyle = C2.muted;
+    ctx.fillText("IN", garbageX + garbageW / 2, playTop + 24);
+    ctx.font = `900 16px ${FONT_MONO}`;
+    ctx.fillStyle = you.pendingIncomingTotal > 0 ? C2.junk : C2.muted;
+    ctx.fillText(String(you.pendingIncomingTotal), garbageX + garbageW / 2, playTop + 42);
+    let cy = playTop + playH - 14;
+    const pxPerAP = (playH - 68) / 20;
+    for (const pkt of you.incomingQueue.slice().sort((a, b) => a.settleAtMs - b.settleAtMs)) {
+      const sh = Math.max(14, Math.min(cy - (playTop + 50), pkt.remainingAmount * pxPerAP - 3));
+      if (sh < 8) break;
+      const ty = cy - sh;
+      const remMs = Math.max(0, pkt.settleAtMs - snapshot.timeMs);
+      ctx.fillStyle = remMs < 850 ? "#dc2626" : C2.junk;
+      ctx.fillRect(garbageX + 6, ty, garbageW - 12, sh);
       ctx.fillStyle = "#fff";
-      ctx.font = "700 10px Inter, system-ui, sans-serif";
-      if (segH >= 22) {
-        ctx.fillText(`${pkt.remainingAmount}AP`, x + w / 2, topY + segH / 2 - 1);
-        ctx.font = "600 9px Inter, system-ui, sans-serif";
-        ctx.fillStyle = "#fef3c7";
-        ctx.fillText(`${(remMs / 1e3).toFixed(1)}s`, x + w / 2, topY + segH / 2 + 10);
-      } else {
-        ctx.fillText(`${pkt.remainingAmount}`, x + w / 2, topY + segH / 2 + 3);
-      }
-      cursorY = topY - 4;
+      ctx.font = `700 9.5px ${FONT_MONO}`;
+      ctx.fillText(`${pkt.remainingAmount}AP`, garbageX + garbageW / 2, ty + sh / 2 + 3);
+      cy = ty - 4;
     }
-  }
-  drawAttackBankGauge(p, x, y, w, h, snapshot, locale) {
-    const ctx = this.ctx;
-    const tier = p.attackBank <= 5 ? "skirmish" : p.attackBank <= 10 ? "assault" : "overdrive";
-    const ready = p.canFireOffensive || p.canFireDefensive;
-    ctx.fillStyle = "#0f172a";
-    ctx.strokeStyle = ready ? TIER_COLORS[tier] : "rgba(148, 163, 184, 0.22)";
-    ctx.lineWidth = ready ? 2 : 1.5;
-    this.roundRect(x, y, w, h, 8, true, true);
+    this.drawHighway(you, highwayX, playTop, highwayW, playH, snapshot, opts, tuning, {
+      isPrimary: true,
+      isMini: false,
+      factionCol: youCol
+    });
+    const tier = you.attackBank >= 11 ? "overdrive" : you.attackBank >= 6 ? "assault" : "skirmish";
+    drawF1ArmorFrame(ctx, bankX, playTop + 6, bankW, playH - 12, {
+      accent: TIER_COLORS[tier],
+      border: you.canFireOffensive || you.canFireDefensive ? TIER_COLORS[tier] : C2.border,
+      cutPx: Math.round(chamfer.panelCutPx * 0.7),
+      reticles: false
+    });
     ctx.textAlign = "center";
-    ctx.font = "700 10px Inter, system-ui, sans-serif";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(t(locale, "hud_attack_ap"), x + w / 2, y + 16);
-    ctx.font = "800 22px Inter, system-ui, sans-serif";
-    ctx.fillStyle = ready ? TIER_COLORS[tier] : "#cbd5e1";
-    ctx.fillText(`${p.attackBank}`, x + w / 2, y + 40);
-    const segBottom = y + h - 62;
-    const segTop = y + 54;
-    const segTotalH = segBottom - segTop;
-    const stepH = segTotalH / p.maxBank;
-    for (let i = 0; i < p.maxBank; i++) {
-      const sy = segBottom - (i + 1) * stepH + 2;
-      const sh = Math.max(4, stepH - 3);
-      if (i < p.attackBank) {
-        ctx.fillStyle = i >= 10 ? "#f43f5e" : i >= 5 ? "#fb923c" : "#38bdf8";
-      } else {
-        ctx.fillStyle = "#1e293b";
-      }
-      this.roundRect(x + 10, sy, w - 20, sh, 2, true);
+    ctx.font = `700 9px ${FONT_MONO}`;
+    ctx.fillStyle = C2.muted;
+    ctx.fillText("AP", bankX + bankW / 2, playTop + 24);
+    ctx.font = `900 18px ${FONT_MONO}`;
+    ctx.fillStyle = TIER_COLORS[tier];
+    ctx.fillText(String(you.attackBank), bankX + bankW / 2, playTop + 44);
+    drawF1SlantedGaugeCells(ctx, bankX + 12, playTop + 56, bankW - 24, playH - 114, you.attackBank, you.maxBank, youCol, 1, chamfer.cutScale);
+    const oppAreaX = bankX + bankW + 22;
+    const oppAreaW = w - oppAreaX - 16;
+    if (oppAreaW >= 180) {
+      drawF1ArmorFrame(ctx, oppAreaX, playTop + 6, oppAreaW, playH - 12, {
+        accent: oppCol,
+        border: oppCol,
+        cutPx: chamfer.panelCutPx
+      });
+      ctx.textAlign = "left";
+      ctx.font = `800 12px ${FONT_MONO}`;
+      ctx.fillStyle = oppCol;
+      ctx.fillText(opp.label.toUpperCase(), oppAreaX + 14, playTop + 28);
+      ctx.textAlign = "right";
+      ctx.fillStyle = C2.text;
+      ctx.fillText(`${opp.score.matchScore.toFixed(2)}%`, oppAreaX + oppAreaW - 14, playTop + 28);
+      const miniW = Math.min(200, oppAreaW - 28);
+      const miniX = oppAreaX + Math.floor((oppAreaW - miniW) / 2);
+      this.drawHighway(opp, miniX, playTop + 42, miniW, playH - 64, snapshot, opts, tuning, {
+        isPrimary: false,
+        isMini: true,
+        factionCol: oppCol
+      });
     }
-    const fracY = segBottom + 8;
-    ctx.fillStyle = "#1e293b";
-    this.roundRect(x + 10, fracY, w - 20, 8, 4, true);
-    if (p.attackCharge > 0) {
-      ctx.fillStyle = "#22d3ee";
-      this.roundRect(x + 10, fracY, Math.max(4, (w - 20) * p.attackCharge), 8, 4, true);
-    }
-    ctx.font = "800 10px Inter, system-ui, sans-serif";
-    if (snapshot.attacksLocked) {
-      ctx.fillStyle = "#64748b";
-      ctx.fillText(t(locale, "hud_locked"), x + w / 2, y + h - 18);
-    } else if (p.canFireDefensive) {
-      ctx.fillStyle = "#fbbf24";
-      ctx.fillText("SPACE", x + w / 2, y + h - 26);
-      ctx.fillText(t(locale, "hud_space_cancel"), x + w / 2, y + h - 13);
-    } else if (p.canFireOffensive) {
-      ctx.fillStyle = TIER_COLORS[tier];
-      ctx.fillText(t(locale, `hud_tier_${tier}`), x + w / 2, y + h - 26);
-      ctx.fillText(t(locale, "hud_space_key"), x + w / 2, y + h - 13);
-    } else {
-      ctx.fillStyle = "#64748b";
-      ctx.fillText(t(locale, "hud_build_ap"), x + w / 2, y + h - 18);
+    this.drawV3CombatEffects(snapshot, highwayX + highwayW, oppAreaX, playTop + playH * 0.48, opts.locale);
+    if (snapshot.timeMs < 0) {
+      this.drawCountdownOverlay(snapshot, highwayX, playTop, highwayW, playH, opts, youCol);
     }
   }
-  drawHighway(p, x, y, w, h, snapshot, opts, isMini) {
+  // ===========================================================================
+  // SHARED ATOMIC 4K HIGHWAY RENDERER (N1 PRISM CRYSTAL / CLASSIC BAR)
+  // ===========================================================================
+  drawHighway(p, x, y, w, h, snapshot, opts, tuning, cfg) {
     const ctx = this.ctx;
     const laneW = w / 4;
-    const judgeY = opts.upscroll ? y + Math.round(h * 0.14) : y + Math.round(h * 0.86);
+    const judgeY = opts.upscroll ? y + Math.round(h * 0.16) : y + Math.round(h * 0.84);
     const travelDist = opts.upscroll ? y + h - judgeY : judgeY - y;
     const pxPerMs = travelDist / opts.scrollApproachMs;
     const timeToY = (tMs) => {
@@ -8046,30 +8259,34 @@ var BattleRenderer = class {
     ctx.beginPath();
     ctx.rect(x, y, w, h);
     ctx.clip();
-    ctx.fillStyle = isMini ? "rgba(15, 23, 42, 0.92)" : "#0b1120";
+    ctx.fillStyle = `rgba(5, 7, 10, ${tuning.highwayDimAlpha.toFixed(2)})`;
+    ctx.fillRect(x, y, w, h);
+    const rgb = cfg.factionCol === C2.red2P ? C2.red2PLightRgb : C2.blue1PLightRgb;
+    const lipAlpha = cfg.isPrimary ? 0.16 : 0.08;
+    const lipG = ctx.createLinearGradient(x, y, x, y + h);
+    lipG.addColorStop(0, `rgba(${rgb}, ${lipAlpha})`);
+    lipG.addColorStop(0.18, "rgba(0, 0, 0, 0)");
+    lipG.addColorStop(0.82, "rgba(0, 0, 0, 0)");
+    lipG.addColorStop(1, `rgba(${rgb}, ${lipAlpha * 1.1})`);
+    ctx.fillStyle = lipG;
     ctx.fillRect(x, y, w, h);
     if (p.activeJunkCount > 0 || p.pendingIncomingTotal > 0) {
       const topGrad = ctx.createLinearGradient(x, y, x, y + 60);
-      topGrad.addColorStop(0, p.activeJunkCount > 0 ? "rgba(249, 115, 22, 0.25)" : "rgba(249, 115, 22, 0.10)");
-      topGrad.addColorStop(1, "rgba(249, 115, 22, 0)");
+      topGrad.addColorStop(0, p.activeJunkCount > 0 ? "rgba(255, 122, 26, 0.28)" : "rgba(255, 122, 26, 0.12)");
+      topGrad.addColorStop(1, "rgba(255, 122, 26, 0)");
       ctx.fillStyle = topGrad;
       ctx.fillRect(x, y, w, 60);
     }
     const isEnhanced = opts.hitEffectStyle === "enhanced";
     if (isEnhanced) {
-      this.hitEffects.ingest(p.playerIndex, p.recentPopups, snapshot.timeMs, isMini);
+      this.hitEffects.ingest(p.playerIndex, p.recentPopups, snapshot.timeMs, !cfg.isPrimary);
     }
     for (let lane = 0; lane < 4; lane++) {
       if (p.heldLanes[lane]) {
         const lx = x + lane * laneW;
-        const beamGrad = ctx.createLinearGradient(lx, y, lx, judgeY);
-        const isOuter = lane === 0 || lane === 3;
-        beamGrad.addColorStop(0, "rgba(56, 189, 248, 0.0)");
-        if (isEnhanced) {
-          beamGrad.addColorStop(1, isOuter ? "rgba(248, 250, 252, 0.25)" : "rgba(56, 189, 248, 0.28)");
-        } else {
-          beamGrad.addColorStop(1, "rgba(56, 189, 248, 0.22)");
-        }
+        const beamGrad = ctx.createLinearGradient(lx, opts.upscroll ? y + h : y, lx, judgeY);
+        beamGrad.addColorStop(0, `rgba(${rgb}, 0)`);
+        beamGrad.addColorStop(1, `rgba(${rgb}, 0.25)`);
         ctx.fillStyle = beamGrad;
         ctx.fillRect(lx, y, laneW, h);
       }
@@ -8107,41 +8324,9 @@ var BattleRenderer = class {
         ctx.lineTo(x + w, by);
         ctx.stroke();
       }
-    } else {
-      const beatMs = 6e4 / snapshot.song.bpm;
-      const firstNoteMs = snapshot.song.notes[0]?.timeMs ?? 2e3;
-      const startBeat = Math.floor((minVisibleMs - firstNoteMs) / beatMs);
-      const endBeat = Math.ceil((maxVisibleMs - firstNoteMs) / beatMs);
-      for (let b = startBeat; b <= endBeat; b++) {
-        const bt = firstNoteMs + b * beatMs;
-        const by = timeToY(bt);
-        if (by < y || by > y + h) continue;
-        const isBar = (b % 4 + 4) % 4 === 0;
-        ctx.strokeStyle = isBar ? "rgba(148, 163, 184, 0.22)" : "rgba(148, 163, 184, 0.07)";
-        ctx.lineWidth = isBar ? 1.5 : 1;
-        ctx.beginPath();
-        ctx.moveTo(x, by);
-        ctx.lineTo(x + w, by);
-        ctx.stroke();
-      }
     }
-    ctx.fillStyle = "rgba(248, 250, 252, 0.85)";
-    ctx.fillRect(x, judgeY - 2, w, 4);
-    const noteH = isMini ? 9 : 16;
-    for (let lane = 0; lane < 4; lane++) {
-      const rx = x + lane * laneW + 4;
-      const rw = laneW - 8;
-      ctx.fillStyle = p.heldLanes[lane] ? "rgba(56, 189, 248, 0.5)" : "rgba(30, 41, 59, 0.75)";
-      ctx.strokeStyle = p.heldLanes[lane] ? "#38bdf8" : "rgba(148, 163, 184, 0.45)";
-      ctx.lineWidth = 2;
-      this.roundRect(rx, judgeY - noteH / 2, rw, noteH, 4, true, true);
-      if (!isMini) {
-        ctx.font = "700 13px Inter, system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillStyle = p.heldLanes[lane] ? "#38bdf8" : "#64748b";
-        ctx.fillText(KEY_LABELS2[lane], x + lane * laneW + laneW / 2, judgeY + (opts.upscroll ? -18 : 30));
-      }
-    }
+    const noteH = cfg.isMini ? 9 : 16;
+    drawAtomicReceptors(ctx, tuning.noteSkin, x, laneW, judgeY, noteH, p.heldLanes, cfg.factionCol, cfg.isMini, opts.upscroll, cfg.isPrimary, 4);
     const holdingLanes = [
       null,
       null,
@@ -8150,59 +8335,78 @@ var BattleRenderer = class {
     ];
     for (const st of p.activeNotes) {
       if (st.isHolding) holdingLanes[st.note.lane] = st.note.source;
-      this.drawNote(st, x, laneW, noteH, y, y + h, judgeY, timeToY, isMini, snapshot.timeMs, opts.upscroll);
+      this.drawAtomicRuntimeNote(st, x, laneW, noteH, y, y + h, judgeY, timeToY, cfg.isMini, snapshot.timeMs, opts.upscroll, tuning.noteSkin);
     }
     if (isEnhanced) {
-      this.hitEffects.renderReceptorEffects(ctx, p.playerIndex, x, laneW, judgeY, noteH, p.heldLanes, holdingLanes, snapshot.timeMs, isMini);
+      this.hitEffects.renderReceptorEffects(ctx, p.playerIndex, x, laneW, judgeY, noteH, p.heldLanes, holdingLanes, snapshot.timeMs, !cfg.isPrimary);
     }
-    if (!isMini && p.lastPopup && snapshot.timeMs - p.lastPopup.timeMs < 550) {
+    if (p.lastPopup && snapshot.timeMs - p.lastPopup.timeMs < 580) {
       const age = snapshot.timeMs - p.lastPopup.timeMs;
-      const alpha = Math.max(0, 1 - age / 550);
+      const alpha = Math.max(0, 1 - age / 580);
       const meta = JUDGEMENT_LABELS[p.lastPopup.judgement];
-      const textColor = p.lastPopup.source === "junk" && p.lastPopup.judgement !== "miss" ? "#fb923c" : meta.color;
+      const textColor = p.lastPopup.source === "junk" && p.lastPopup.judgement !== "miss" ? C2.junk : meta.color;
       const label = p.lastPopup.holdEvent === "hold_break" ? "HOLD MISS" : p.lastPopup.source === "junk" && p.lastPopup.judgement !== "miss" ? `JUNK ${meta.text}` : meta.text;
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.textAlign = "center";
       const popX = x + w / 2;
-      const popY = y + h * 0.44 - age * 0.02;
-      if (isEnhanced) {
-        const scale = age < 80 ? 1.24 - 0.24 * (age / 80) : 1;
+      const popY = (opts.upscroll ? y + h * 0.56 : y + h * 0.43) - age * 0.02;
+      if (isEnhanced && cfg.isPrimary) {
+        const scale = age < 80 ? 1.22 - 0.22 * (age / 80) : 1;
         ctx.save();
         ctx.translate(popX, popY);
         ctx.scale(scale, scale);
         ctx.shadowColor = textColor;
-        ctx.shadowBlur = 14;
-        ctx.font = "800 23px Inter, system-ui, sans-serif";
+        ctx.shadowBlur = 12;
+        ctx.font = `900 22px ${FONT_UI}`;
         ctx.fillStyle = textColor;
         ctx.fillText(label, 0, 0);
         ctx.restore();
       } else {
-        ctx.font = "800 22px Inter, system-ui, sans-serif";
+        ctx.font = `800 ${cfg.isPrimary ? 21 : 13}px ${FONT_UI}`;
         ctx.fillStyle = textColor;
         ctx.fillText(label, popX, popY);
       }
-      if (opts.showHitErrorMs && p.lastPopup.hitErrorMs !== null && p.lastPopup.judgement !== "miss") {
+      if (cfg.isPrimary && p.chartCombo > 1) {
+        ctx.font = `900 28px ${FONT_MONO}`;
+        ctx.fillStyle = C2.text;
+        ctx.fillText(String(p.chartCombo), popX, popY + 32);
+      }
+      if (cfg.isPrimary && opts.showHitErrorMs && p.lastPopup.hitErrorMs !== null && p.lastPopup.judgement !== "miss") {
         const sign = p.lastPopup.hitErrorMs >= 0 ? "+" : "";
-        ctx.font = "600 12px Inter, system-ui, sans-serif";
+        ctx.font = `700 11px ${FONT_MONO}`;
         ctx.fillStyle = "#cbd5e1";
-        ctx.fillText(`${sign}${Math.round(p.lastPopup.hitErrorMs)}ms`, popX, popY + 18);
+        ctx.fillText(`${sign}${Math.round(p.lastPopup.hitErrorMs)}ms`, popX, popY + (p.chartCombo > 1 ? 48 : 18));
       }
       ctx.restore();
     }
-    if (isEnhanced && !isMini) {
-      this.hitEffects.renderTimingBar(ctx, x + w / 2, y + h * 0.52, Math.min(180, w * 0.56), snapshot.timeMs, opts.locale, snapshot.timing);
+    if (isEnhanced && cfg.isPrimary) {
+      this.hitEffects.renderTimingBar(ctx, x + w / 2, opts.upscroll ? y + h * 0.68 : y + h * 0.57, Math.min(180, w * 0.58), snapshot.timeMs, opts.locale, snapshot.timing);
     }
     ctx.restore();
-    ctx.strokeStyle = isMini ? "rgba(148, 163, 184, 0.25)" : "rgba(56, 189, 248, 0.35)";
-    ctx.lineWidth = isMini ? 1.5 : 2;
+    ctx.save();
+    ctx.strokeStyle = cfg.isPrimary ? cfg.factionCol : cfg.factionCol === C2.red2P ? "rgba(255, 51, 85, 0.52)" : "rgba(56, 189, 248, 0.52)";
+    ctx.lineWidth = cfg.isPrimary ? 2.2 : 1.4;
     ctx.strokeRect(x, y, w, h);
+    if (cfg.isPrimary) {
+      ctx.fillStyle = cfg.factionCol;
+      for (const py of [
+        y + 26,
+        y + h / 2,
+        y + h - 26
+      ]) {
+        ctx.fillRect(x - 4.5, py - 7, 4.5, 14);
+        ctx.fillRect(x + w, py - 7, 4.5, 14);
+      }
+    }
+    ctx.restore();
   }
-  drawNote(st, highwayX, laneW, noteH, clipTop, clipBottom, judgeY, timeToY, isMini, songTimeMs, upscroll) {
+  drawAtomicRuntimeNote(st, highwayX, laneW, noteH, clipTop, clipBottom, judgeY, timeToY, isMini, songTimeMs, upscroll, skin) {
     const ctx = this.ctx;
     const note = st.note;
-    const nx = highwayX + note.lane * laneW + (isMini ? 3 : 5);
-    const nw = laneW - (isMini ? 6 : 10);
+    const pad = isMini ? 2 : 5;
+    const nx = highwayX + note.lane * laneW + pad;
+    const nw = laneW - pad * 2;
     const isJunk = note.source === "junk";
     const isOuter = note.lane === 0 || note.lane === 3;
     const isOverhold = Boolean(st.isHolding && note.endMs !== null && songTimeMs > note.endMs);
@@ -8214,11 +8418,7 @@ var BattleRenderer = class {
         const top = Math.min(headY, tailY);
         const bot = Math.max(headY, tailY);
         if (bot >= clipTop && top <= clipBottom) {
-          ctx.fillStyle = isJunk ? "rgba(249, 115, 22, 0.42)" : isOuter ? "rgba(248, 250, 252, 0.34)" : "rgba(56, 189, 248, 0.40)";
-          ctx.fillRect(nx + 4, top, nw - 8, bot - top);
-          ctx.strokeStyle = isJunk ? "#fb923c" : isOuter ? "#e2e8f0" : "#38bdf8";
-          ctx.lineWidth = 1.5;
-          ctx.strokeRect(nx + 4, top, nw - 8, bot - top);
+          drawAtomicHoldBody(ctx, skin, nx, nw, top, bot, isOuter, isJunk, isMini);
         }
       }
     }
@@ -8226,105 +8426,653 @@ var BattleRenderer = class {
     const ny = st.isHolding ? judgeY : timeToY(note.timeMs);
     if (ny < clipTop - 20 || ny > clipBottom + 20) return;
     if (isOverhold) {
+      ctx.save();
       ctx.fillStyle = "#fbbf24";
       ctx.strokeStyle = "#fef08a";
       ctx.lineWidth = isMini ? 1 : 2;
-      this.roundRect(nx, ny - noteH / 2, nw, noteH, 4, true, true);
-    } else if (isJunk) {
-      ctx.fillStyle = "#f97316";
-      ctx.strokeStyle = "#fef08a";
-      ctx.lineWidth = isMini ? 1 : 2;
-      this.roundRect(nx, ny - noteH / 2, nw, noteH, 4, true, true);
-      if (!isMini) {
-        ctx.fillStyle = "#431407";
-        ctx.fillRect(nx + 6, ny - 2, nw - 12, 4);
-      }
+      ctx.fillRect(nx, ny - noteH / 2, nw, noteH);
+      ctx.strokeRect(nx, ny - noteH / 2, nw, noteH);
+      ctx.restore();
     } else {
-      ctx.fillStyle = isOuter ? "#ffffff" : "#38bdf8";
-      ctx.strokeStyle = isOuter ? "#cbd5e1" : "#0284c7";
-      ctx.lineWidth = isMini ? 1 : 1.5;
-      this.roundRect(nx, ny - noteH / 2, nw, noteH, 4, true, true);
+      drawAtomicNoteHead(ctx, skin, nx, ny, nw, noteH, isOuter, isJunk, isMini);
     }
   }
-  drawOpponentZone(p2, x, y, w, h, snapshot, opts) {
+  drawCountdownOverlay(snapshot, highwayX, playTop, highwayW, playH, opts, factionCol) {
     const ctx = this.ctx;
-    ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-    ctx.strokeStyle = "rgba(244, 63, 94, 0.28)";
-    ctx.lineWidth = 1.5;
-    this.roundRect(x, y, w, h, 10, true, true);
-    ctx.textAlign = "left";
-    ctx.font = "700 13px Inter, system-ui, sans-serif";
-    ctx.fillStyle = "#fb7185";
-    ctx.fillText(p2.label.toUpperCase(), x + 14, y + 24);
-    ctx.textAlign = "right";
-    ctx.font = "800 18px Inter, system-ui, sans-serif";
-    ctx.fillStyle = "#f8fafc";
-    ctx.fillText(`${p2.score.matchScore.toFixed(2)}%`, x + w - 14, y + 26);
-    ctx.textAlign = "left";
-    ctx.font = "500 11px Inter, system-ui, sans-serif";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(t(opts.locale, "hud_opp_stats", {
-      chart: p2.score.chartScore.toFixed(1),
-      bank: p2.attackBank,
-      queue: p2.pendingIncomingTotal
-    }), x + 14, y + 44);
-    const miniTop = y + 58;
-    const miniH = h - 98;
-    const miniBarW = 24;
-    const miniHighW = Math.min(200, w - miniBarW - 42);
-    const miniHighX = x + (w - miniHighW + miniBarW) / 2;
-    const miniBarX = miniHighX - miniBarW - 8;
-    this.drawGarbageBar(p2, miniBarX, miniTop, miniBarW, miniH, snapshot.timeMs, opts.locale);
-    this.drawHighway(p2, miniHighX, miniTop, miniHighW, miniH, snapshot, opts, true);
+    const sec = Math.ceil(Math.abs(snapshot.timeMs) / 1e3);
+    ctx.save();
+    ctx.fillStyle = "rgba(8, 11, 15, 0.62)";
+    ctx.fillRect(highwayX, playTop, highwayW, playH);
     ctx.textAlign = "center";
-    ctx.font = "600 11px Inter, system-ui, sans-serif";
-    ctx.fillStyle = p2.activeJunkCount > 0 ? "#fb923c" : "#94a3b8";
-    ctx.fillText(p2.activeJunkCount > 0 ? t(opts.locale, "hud_opp_defending", {
-      count: p2.activeJunkCount
-    }) : t(opts.locale, "hud_opp_combo_streak", {
-      combo: p2.chartCombo,
-      streak: p2.combatStreak
-    }), x + w / 2, y + h - 16);
+    ctx.font = `800 16px ${FONT_UI}`;
+    ctx.fillStyle = C2.text;
+    ctx.fillText(`${snapshot.song.title} \u2014 ${snapshot.song.bpm} BPM`, highwayX + highwayW / 2, playTop + playH * 0.28);
+    if (opts.matchBanner) {
+      ctx.font = `700 11px ${FONT_MONO}`;
+      ctx.fillStyle = C2.volt;
+      ctx.fillText(opts.matchBanner, highwayX + highwayW / 2, playTop + playH * 0.34);
+    }
+    ctx.font = `900 58px ${FONT_MONO}`;
+    ctx.fillStyle = factionCol;
+    ctx.fillText(sec > 0 ? String(sec) : "GO!", highwayX + highwayW / 2, playTop + playH * 0.48);
+    ctx.font = `700 12px ${FONT_MONO}`;
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillText(t(opts.locale, "hud_countdown_hint"), highwayX + highwayW / 2, playTop + playH * 0.56);
+    ctx.restore();
   }
-  drawCombatEffects(snapshot, p1HighX, p1HighW, oppX, oppW, midY, locale) {
-    const ctx = this.ctx;
-    for (const ef of snapshot.effects) {
-      const age = snapshot.timeMs - ef.timeMs;
-      if (age < 0 || age > 750) continue;
-      const p = age / 750;
-      const alpha = 1 - p;
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      if (ef.type === "attack_sent") {
-        const fromX = ef.playerIndex === 0 ? p1HighX + p1HighW : oppX;
-        const toX = ef.playerIndex === 0 ? oppX : p1HighX + p1HighW / 2;
-        const cx = fromX + (toX - fromX) * Math.min(1, p * 1.6);
-        const color = ef.tier ? TIER_COLORS[ef.tier] : "#fb923c";
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(fromX, midY);
-        ctx.lineTo(cx, midY - Math.sin(p * Math.PI) * 50);
-        ctx.stroke();
-        ctx.fillStyle = color;
-        ctx.font = "800 14px Inter, system-ui, sans-serif";
-        ctx.textAlign = "center";
-        const tierText = ef.tier ? t(locale, `hud_tier_${ef.tier}`) : "";
-        ctx.fillText(`+${ef.amount} AP ${tierText}!`, cx, midY - Math.sin(p * Math.PI) * 56 - 10);
-      } else if (ef.type === "attack_canceled") {
-        const cx = ef.playerIndex === 0 ? p1HighX - 30 : oppX + 20;
-        ctx.fillStyle = "#38bdf8";
-        ctx.font = "800 14px Inter, system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(t(locale, "hud_shield_cancel", {
-          amount: ef.amount
-        }), cx, midY - age * 0.06);
+};
+
+// src/web/scroll_modal.ts
+var MIN_APPROACH_MS = 250;
+var MAX_APPROACH_MS = 1200;
+var KEY_TO_LANE2 = {
+  KeyD: 0,
+  KeyF: 1,
+  KeyJ: 2,
+  KeyK: 3
+};
+var PREVIEW_PATTERN = [
+  {
+    step16: 0,
+    lane: 0
+  },
+  {
+    step16: 0,
+    lane: 3
+  },
+  {
+    step16: 2,
+    lane: 1
+  },
+  {
+    step16: 4,
+    lane: 2
+  },
+  {
+    step16: 6,
+    lane: 1
+  },
+  {
+    step16: 7,
+    lane: 3,
+    isJunk: true
+  },
+  {
+    step16: 8,
+    lane: 0,
+    isHold: true,
+    holdSteps: 3
+  },
+  {
+    step16: 10,
+    lane: 2
+  },
+  {
+    step16: 12,
+    lane: 1
+  },
+  {
+    step16: 12,
+    lane: 2
+  },
+  {
+    step16: 14,
+    lane: 3
+  },
+  {
+    step16: 15,
+    lane: 0,
+    isJunk: true
+  }
+];
+function clamp9(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+function approachMsToOsuSpeed(approachMs) {
+  return Math.round(13720 / Math.max(150, approachMs) * 10) / 10;
+}
+var ScrollSpeedModal = class {
+  rootEl;
+  callbacks;
+  isOpen;
+  isPaused;
+  previewBpm;
+  previewOriginPerfMs;
+  pausedTrackMs;
+  rafId;
+  heldLanes;
+  activeHoldsByLane;
+  clearedNoteKeys;
+  flashes;
+  canvas;
+  ctx2d;
+  canvasW;
+  canvasH;
+  msValEl;
+  speedBigEl;
+  osuEquivEl;
+  speedBadgeEl;
+  togglePlayBtn;
+  upscrollToggleEl;
+  constructor(rootEl, callbacks) {
+    this.rootEl = rootEl;
+    this.callbacks = callbacks;
+    this.isOpen = false;
+    this.isPaused = false;
+    this.previewBpm = 150;
+    this.previewOriginPerfMs = 0;
+    this.pausedTrackMs = 0;
+    this.rafId = 0;
+    this.heldLanes = [
+      false,
+      false,
+      false,
+      false
+    ];
+    this.activeHoldsByLane = [
+      null,
+      null,
+      null,
+      null
+    ];
+    this.clearedNoteKeys = /* @__PURE__ */ new Set();
+    this.flashes = [];
+    this.canvasW = 220;
+    this.canvasH = 336;
+    this.handleKeyDown = (e) => {
+      if (!this.isOpen) return;
+      if (e.code === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        this.close();
+        return;
       }
+      const lane = KEY_TO_LANE2[e.code];
+      if (lane !== void 0) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.repeat) return;
+        this.triggerLaneTap(lane);
+        return;
+      }
+      if (e.code === "ArrowLeft" || e.code === "ArrowDown") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const st = this.callbacks.getState();
+        this.callbacks.onChangeScrollApproachMs(clamp9(st.scrollApproachMs + 10, MIN_APPROACH_MS, MAX_APPROACH_MS));
+        this.syncUI();
+      } else if (e.code === "ArrowRight" || e.code === "ArrowUp") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const st = this.callbacks.getState();
+        this.callbacks.onChangeScrollApproachMs(clamp9(st.scrollApproachMs - 10, MIN_APPROACH_MS, MAX_APPROACH_MS));
+        this.syncUI();
+      }
+    };
+    this.handleKeyUp = (e) => {
+      if (!this.isOpen) return;
+      const lane = KEY_TO_LANE2[e.code];
+      if (lane !== void 0) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        this.triggerLaneRelease(lane);
+      }
+    };
+    this.renderLoop = () => {
+      if (!this.isOpen) return;
+      this.renderPreviewHighway();
+      this.rafId = requestAnimationFrame(this.renderLoop);
+    };
+    this.canvas = rootEl.querySelector("#scroll-canvas");
+    const c2d = this.canvas.getContext("2d");
+    if (!c2d) throw new Error("2D Canvas context unavailable for ScrollSpeedModal");
+    this.ctx2d = c2d;
+    this.msValEl = rootEl.querySelector("#scroll-ms-val");
+    this.speedBigEl = rootEl.querySelector("#scroll-big-val");
+    this.osuEquivEl = rootEl.querySelector("#scroll-osu-equiv");
+    this.speedBadgeEl = rootEl.querySelector("#scroll-tier-badge");
+    this.togglePlayBtn = rootEl.querySelector("#btn-scroll-toggle");
+    this.upscrollToggleEl = rootEl.querySelector("#scroll-upscroll-toggle");
+    this.bindEvents();
+  }
+  bindEvents() {
+    this.rootEl.querySelector("#btn-scroll-close")?.addEventListener("click", (e) => {
+      e.currentTarget.blur();
+      this.close();
+    });
+    this.rootEl.querySelector("#btn-scroll-done")?.addEventListener("click", (e) => {
+      e.currentTarget.blur();
+      this.close();
+    });
+    this.rootEl.addEventListener("click", (e) => {
+      if (e.target === this.rootEl) {
+        this.close();
+      }
+    });
+    this.rootEl.querySelectorAll("button[data-scroll-step]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        btn.blur();
+        const delta = Number(btn.dataset.scrollStep || 0);
+        const st = this.callbacks.getState();
+        const next = clamp9(Math.round(st.scrollApproachMs + delta), MIN_APPROACH_MS, MAX_APPROACH_MS);
+        this.callbacks.onChangeScrollApproachMs(next);
+        this.syncUI();
+      });
+    });
+    this.rootEl.querySelectorAll("button[data-scroll-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        btn.blur();
+        const val = clamp9(Number(btn.dataset.scrollPreset || 650), MIN_APPROACH_MS, MAX_APPROACH_MS);
+        this.callbacks.onChangeScrollApproachMs(val);
+        this.syncUI();
+      });
+    });
+    this.rootEl.querySelectorAll("button[data-scroll-bpm]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        btn.blur();
+        const nextBpm = Number(btn.dataset.scrollBpm || 150);
+        if (nextBpm !== this.previewBpm) {
+          this.previewBpm = nextBpm;
+          this.previewOriginPerfMs = performance.now();
+          this.pausedTrackMs = 0;
+          this.activeHoldsByLane = [
+            null,
+            null,
+            null,
+            null
+          ];
+          this.clearedNoteKeys.clear();
+          this.syncUI();
+        }
+      });
+    });
+    this.togglePlayBtn.addEventListener("click", () => {
+      this.togglePlayBtn.blur();
+      if (this.isPaused) {
+        this.previewOriginPerfMs = performance.now() - this.pausedTrackMs;
+        this.isPaused = false;
+      } else {
+        this.pausedTrackMs = this.getTrackTimeMs();
+        this.isPaused = true;
+      }
+      this.syncUI();
+    });
+    this.upscrollToggleEl.addEventListener("change", () => {
+      this.upscrollToggleEl.blur();
+      this.callbacks.onToggleUpscroll(this.upscrollToggleEl.checked);
+      this.syncUI();
+    });
+    this.canvas.addEventListener("pointerdown", (e) => {
+      if (!this.isOpen) return;
+      e.preventDefault();
+      const rect = this.canvas.getBoundingClientRect();
+      const relX = clamp9((e.clientX - rect.left) / Math.max(1, rect.width), 0, 0.999);
+      const lane = Math.floor(relX * 4);
+      this.triggerLaneTap(lane);
+    });
+    window.addEventListener("pointerup", () => {
+      if (this.isOpen) {
+        for (let lane = 0; lane < 4; lane++) {
+          if (this.heldLanes[lane]) {
+            this.triggerLaneRelease(lane);
+          }
+        }
+      }
+    });
+    window.addEventListener("keydown", this.handleKeyDown, true);
+    window.addEventListener("keyup", this.handleKeyUp, true);
+  }
+  handleKeyDown;
+  handleKeyUp;
+  triggerLaneTap(lane) {
+    this.heldLanes[lane] = true;
+    const trackMs = this.getTrackTimeMs();
+    const st = this.callbacks.getState();
+    const beatMs = 6e4 / this.previewBpm;
+    const stepMs = beatMs / 4;
+    const barMs = stepMs * 16;
+    const centerBar = Math.floor(trackMs / barMs);
+    let hitKey = null;
+    let hitPattern = null;
+    let hitNoteMs = 0;
+    let bestErr = 145;
+    for (let bar = Math.max(0, centerBar - 1); bar <= centerBar + 1; bar++) {
+      for (let i = 0; i < PREVIEW_PATTERN.length; i++) {
+        const p = PREVIEW_PATTERN[i];
+        if (p.lane !== lane) continue;
+        const key = `${bar}_${i}`;
+        if (this.clearedNoteKeys.has(key) || this.activeHoldsByLane[lane]?.key === key) continue;
+        const noteMs = bar * barMs + p.step16 * stepMs;
+        const err = Math.abs(trackMs - noteMs);
+        if (err < bestErr) {
+          bestErr = err;
+          hitKey = key;
+          hitPattern = p;
+          hitNoteMs = noteMs;
+        }
+      }
+    }
+    const isJunkHit = Boolean(hitPattern?.isJunk);
+    if (hitKey && hitPattern) {
+      if (hitPattern.isHold && hitPattern.holdSteps) {
+        this.activeHoldsByLane[lane] = {
+          key: hitKey,
+          lane,
+          endMs: hitNoteMs + hitPattern.holdSteps * stepMs,
+          isJunk: isJunkHit
+        };
+      } else {
+        this.clearedNoteKeys.add(hitKey);
+        if (this.clearedNoteKeys.size > 160) {
+          this.clearedNoteKeys.clear();
+        }
+      }
+    }
+    const flashColor = hitKey ? isJunkHit ? "#fb923c" : "#38bdf8" : "#94a3b8";
+    this.flashes.push({
+      lane,
+      startPerfMs: performance.now(),
+      durationMs: 185,
+      color: flashColor
+    });
+    if (hitKey && st.hitsoundEnabled) {
+      const { ctx, synth: synth2 } = this.callbacks.getAudio();
+      if (ctx.state === "suspended") {
+        void ctx.resume();
+      }
+      if (isJunkHit) {
+        synth2.playSfx("hit_junk", 0.58, st.hitsoundOffsetMs);
+      } else {
+        synth2.playCalibrationHit("purePerfect", 0.58, st.hitsoundOffsetMs);
+      }
+    }
+  }
+  triggerLaneRelease(lane) {
+    this.heldLanes[lane] = false;
+    const hold = this.activeHoldsByLane[lane];
+    if (!hold) return;
+    const trackMs = this.getTrackTimeMs();
+    const st = this.callbacks.getState();
+    this.activeHoldsByLane[lane] = null;
+    this.clearedNoteKeys.add(hold.key);
+    const isOk = Math.abs(trackMs - hold.endMs) <= 190;
+    this.flashes.push({
+      lane,
+      startPerfMs: performance.now(),
+      durationMs: 185,
+      color: isOk ? hold.isJunk ? "#fb923c" : "#38bdf8" : "#f43f5e"
+    });
+    if (st.hitsoundEnabled) {
+      const { ctx, synth: synth2 } = this.callbacks.getAudio();
+      if (ctx.state === "suspended") {
+        void ctx.resume();
+      }
+      synth2.playSfx(isOk ? "hit_hold_ok" : "hit_hold_break", 0.45, st.hitsoundOffsetMs);
+    }
+  }
+  open() {
+    if (this.isOpen) return;
+    this.isOpen = true;
+    this.isPaused = false;
+    this.heldLanes = [
+      false,
+      false,
+      false,
+      false
+    ];
+    this.activeHoldsByLane = [
+      null,
+      null,
+      null,
+      null
+    ];
+    this.clearedNoteKeys.clear();
+    this.flashes = [];
+    this.pausedTrackMs = 0;
+    this.previewOriginPerfMs = performance.now();
+    this.rootEl.classList.remove("hidden");
+    this.resizeCanvas();
+    this.syncUI();
+    this.rafId = requestAnimationFrame(this.renderLoop);
+  }
+  close() {
+    if (!this.isOpen) return;
+    this.isOpen = false;
+    this.heldLanes = [
+      false,
+      false,
+      false,
+      false
+    ];
+    this.activeHoldsByLane = [
+      null,
+      null,
+      null,
+      null
+    ];
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+    this.rootEl.classList.add("hidden");
+    this.callbacks.onClose?.();
+  }
+  isModalOpen() {
+    return this.isOpen;
+  }
+  getTrackTimeMs() {
+    if (this.isPaused) return this.pausedTrackMs;
+    return Math.max(0, performance.now() - this.previewOriginPerfMs);
+  }
+  syncUI() {
+    const st = this.callbacks.getState();
+    const loc = st.locale;
+    const ms = Math.round(st.scrollApproachMs);
+    const osuSpd = approachMsToOsuSpeed(ms);
+    this.msValEl.textContent = `${ms} ms`;
+    this.speedBigEl.textContent = `${ms} ms`;
+    this.osuEquivEl.textContent = t(loc, "scroll_osu_equiv", {
+      spd: osuSpd.toFixed(1)
+    });
+    this.upscrollToggleEl.checked = st.upscroll;
+    let tierKey = "scroll_tier_standard";
+    let badgeColor = "#38bdf8";
+    if (ms >= 800) {
+      tierKey = "scroll_tier_slow";
+      badgeColor = "#4ade80";
+    } else if (ms >= 550) {
+      tierKey = "scroll_tier_standard";
+      badgeColor = "#38bdf8";
+    } else if (ms >= 400) {
+      tierKey = "scroll_tier_fast";
+      badgeColor = "#fbbf24";
+    } else {
+      tierKey = "scroll_tier_hyper";
+      badgeColor = "#f43f5e";
+    }
+    this.speedBadgeEl.textContent = t(loc, tierKey);
+    this.speedBadgeEl.style.color = badgeColor;
+    this.speedBadgeEl.style.borderColor = badgeColor;
+    this.togglePlayBtn.textContent = t(loc, this.isPaused ? "scroll_btn_resume" : "scroll_btn_pause");
+    this.rootEl.querySelectorAll("button[data-scroll-preset]").forEach((btn) => {
+      const pVal = Number(btn.dataset.scrollPreset || 0);
+      btn.classList.toggle("active", Math.abs(pVal - ms) <= 5);
+    });
+    this.rootEl.querySelectorAll("button[data-scroll-bpm]").forEach((btn) => {
+      const bVal = Number(btn.dataset.scrollBpm || 150);
+      btn.classList.toggle("active", bVal === this.previewBpm);
+    });
+  }
+  resizeCanvas() {
+    const rect = this.canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(180, Math.floor(rect.width || 220));
+    const h = Math.max(260, Math.floor(rect.height || 336));
+    if (this.canvas.width !== w * dpr || this.canvas.height !== h * dpr) {
+      this.canvas.width = w * dpr;
+      this.canvas.height = h * dpr;
+    }
+    this.canvasW = w;
+    this.canvasH = h;
+    this.ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  renderLoop;
+  renderPreviewHighway() {
+    const ctx = this.ctx2d;
+    const w = this.canvasW;
+    const h = this.canvasH;
+    const st = this.callbacks.getState();
+    const trackMs = this.getTrackTimeMs();
+    const nowPerf = performance.now();
+    ctx.fillStyle = "#090d16";
+    ctx.fillRect(0, 0, w, h);
+    const padX = 12;
+    const topY = 10;
+    const botY = h - 10;
+    const highW = w - padX * 2;
+    const highH = botY - topY;
+    const laneW = highW / 4;
+    const judgeY = st.upscroll ? topY + Math.round(highH * 0.16) : topY + Math.round(highH * 0.84);
+    const travelDist = st.upscroll ? botY - judgeY : judgeY - topY;
+    const pxPerMs = travelDist / st.scrollApproachMs;
+    const timeToY = (tMs) => {
+      const dt = tMs - trackMs;
+      return st.upscroll ? judgeY + dt * pxPerMs : judgeY - dt * pxPerMs;
+    };
+    ctx.fillStyle = "#0b1120";
+    ctx.fillRect(padX, topY, highW, highH);
+    for (let lane = 0; lane < 4; lane++) {
+      if (!this.heldLanes[lane]) continue;
+      const lx = padX + lane * laneW;
+      const isOuter = lane === 0 || lane === 3;
+      const grad = ctx.createLinearGradient(lx, topY, lx, judgeY);
+      grad.addColorStop(0, "rgba(56, 189, 248, 0)");
+      grad.addColorStop(1, isOuter ? "rgba(248, 250, 252, 0.24)" : "rgba(56, 189, 248, 0.28)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(lx, topY, laneW, highH);
+    }
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+    ctx.lineWidth = 1;
+    for (let l = 1; l < 4; l++) {
+      ctx.beginPath();
+      ctx.moveTo(padX + l * laneW, topY);
+      ctx.lineTo(padX + l * laneW, botY);
+      ctx.stroke();
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(padX, topY, highW, highH);
+    ctx.clip();
+    const beatMs = 6e4 / this.previewBpm;
+    const stepMs = beatMs / 4;
+    const barMs = stepMs * 16;
+    const minVisibleMs = trackMs - 200;
+    const maxVisibleMs = trackMs + st.scrollApproachMs + 220;
+    const minBeat = Math.max(0, Math.floor(minVisibleMs / beatMs));
+    const maxBeat = Math.ceil(maxVisibleMs / beatMs);
+    for (let b = minBeat; b <= maxBeat; b++) {
+      const bt = b * beatMs;
+      const by = timeToY(bt);
+      const isBar = b % 4 === 0;
+      ctx.strokeStyle = isBar ? "rgba(148, 163, 184, 0.26)" : "rgba(148, 163, 184, 0.08)";
+      ctx.lineWidth = isBar ? 1.5 : 1;
+      ctx.beginPath();
+      ctx.moveTo(padX, by);
+      ctx.lineTo(padX + highW, by);
+      ctx.stroke();
+    }
+    const noteSkin = st.noteSkin ?? "n1_prism";
+    const factionCol = st.playerSide === "right" ? MASTER_THEME_TOKENS.colors.red2P : MASTER_THEME_TOKENS.colors.blue1P;
+    const noteH = 13;
+    drawAtomicReceptors(ctx, noteSkin, padX, laneW, judgeY, noteH, this.heldLanes, factionCol, false, st.upscroll, true, 4);
+    for (let lane = 0; lane < 4; lane++) {
+      const hold = this.activeHoldsByLane[lane];
+      if (hold && trackMs > hold.endMs + 190) {
+        this.activeHoldsByLane[lane] = null;
+        this.clearedNoteKeys.add(hold.key);
+        this.flashes.push({
+          lane,
+          startPerfMs: nowPerf,
+          durationMs: 185,
+          color: "#ff3355"
+        });
+      }
+    }
+    const minBar = Math.max(0, Math.floor((minVisibleMs - barMs) / barMs));
+    const maxBar = Math.ceil(maxVisibleMs / barMs);
+    for (let bar = minBar; bar <= maxBar; bar++) {
+      for (let i = 0; i < PREVIEW_PATTERN.length; i++) {
+        const p = PREVIEW_PATTERN[i];
+        const key = `${bar}_${i}`;
+        if (this.clearedNoteKeys.has(key)) continue;
+        const isHolding = this.activeHoldsByLane[p.lane]?.key === key;
+        const noteMs = bar * barMs + p.step16 * stepMs;
+        const endMs = p.isHold && p.holdSteps ? noteMs + p.holdSteps * stepMs : null;
+        if (!isHolding && ((endMs ?? noteMs) < trackMs - 40 || noteMs > maxVisibleMs)) continue;
+        const nx = padX + p.lane * laneW + 4;
+        const nw = laneW - 8;
+        const isOuter = p.lane === 0 || p.lane === 3;
+        const ny = isHolding ? judgeY : timeToY(noteMs);
+        const isOverhold = Boolean(isHolding && endMs !== null && trackMs > endMs);
+        if (endMs !== null) {
+          const tailY = timeToY(endMs);
+          const validBody = !isHolding || (st.upscroll ? tailY >= judgeY : tailY <= judgeY);
+          if (validBody) {
+            const bodyTop = Math.min(ny, tailY);
+            const bodyBot = Math.max(ny, tailY);
+            drawAtomicHoldBody(ctx, noteSkin, nx, nw, bodyTop, bodyBot, isOuter, Boolean(p.isJunk), false);
+          }
+        }
+        if (isOverhold) {
+          ctx.fillStyle = "#fbbf24";
+          ctx.strokeStyle = "#fef08a";
+          ctx.lineWidth = 1.5;
+          this.roundRect(nx, ny - noteH / 2, nw, noteH, 3, true, true);
+        } else {
+          drawAtomicNoteHead(ctx, noteSkin, nx, ny, nw, noteH, isOuter, Boolean(p.isJunk), false);
+        }
+      }
+    }
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (let lane = 0; lane < 4; lane++) {
+      const hold = this.activeHoldsByLane[lane];
+      if (!hold) continue;
+      const cx = padX + lane * laneW + laneW / 2;
+      const pulse = 0.65 + 0.35 * Math.sin(trackMs * 0.032);
+      const rad = laneW * 0.55 * pulse;
+      const grad = ctx.createRadialGradient(cx, judgeY, 2, cx, judgeY, rad);
+      grad.addColorStop(0, "rgba(224, 242, 254, 0.72)");
+      grad.addColorStop(0.5, "rgba(56, 189, 248, 0.36)");
+      grad.addColorStop(1, "rgba(56, 189, 248, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, judgeY, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    this.flashes = this.flashes.filter((f) => nowPerf - f.startPerfMs <= f.durationMs);
+    for (const f of this.flashes) {
+      const p = clamp9((nowPerf - f.startPerfMs) / f.durationMs, 0, 1);
+      const inv = 1 - p;
+      const expand = 10 * (1 - inv * inv);
+      const cx = padX + f.lane * laneW + laneW / 2;
+      const fw = laneW - 6 + expand;
+      const fh = noteH + expand * 0.7;
+      ctx.save();
+      ctx.globalAlpha = inv * 0.85;
+      ctx.strokeStyle = f.color;
+      ctx.lineWidth = 2;
+      this.roundRect(cx - fw / 2, judgeY - fh / 2, fw, fh, 4, false, true);
       ctx.restore();
     }
+    ctx.restore();
+    ctx.strokeStyle = factionCol;
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(padX, topY, highW, highH);
   }
   roundRect(x, y, w, h, r, fill = false, stroke = false) {
-    const ctx = this.ctx;
+    const ctx = this.ctx2d;
     const rad = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
     ctx.moveTo(x + rad, y);
@@ -8340,6 +9088,31 @@ var BattleRenderer = class {
 
 // src/web/main.ts
 var PREFS_KEY = "battlerhythm_prefs_v1";
+var HASH_BY_SCREEN = {
+  title: "#/title",
+  menu: "#/menu",
+  multiplayer: "#/multiplayer",
+  singleplayer: "#/singleplayer",
+  lobby: "#/singleplayer/sim",
+  settings: "#/settings",
+  match: "#/match",
+  results: "#/results"
+};
+var PARENT_SCREEN = {
+  menu: "title",
+  multiplayer: "menu",
+  singleplayer: "menu",
+  lobby: "singleplayer",
+  settings: "menu",
+  results: "lobby"
+};
+function screenFromHash(hash) {
+  const norm = hash.trim().toLowerCase();
+  for (const [id, h] of Object.entries(HASH_BY_SCREEN)) {
+    if (h === norm) return id;
+  }
+  return null;
+}
 function loadSavedPrefs() {
   try {
     const raw = globalThis.localStorage?.getItem(PREFS_KEY);
@@ -8357,7 +9130,11 @@ function savePrefs(s) {
       scrollApproachMs: s.scrollApproachMs,
       inputOffsetMs: s.inputOffsetMs,
       hitsoundOffsetMs: s.hitsoundOffsetMs,
-      upscroll: s.upscroll
+      upscroll: s.upscroll,
+      scoringMode: s.scoringMode,
+      fireMode: s.fireMode,
+      devMode: s.devMode,
+      visual: s.visual
     }));
   } catch {
   }
@@ -8370,16 +9147,20 @@ var settings = {
   botDifficulty: "club",
   botStrategy: "adaptive",
   watchMode: false,
-  scoringMode: "leak_penalty",
-  fireMode: "manual",
+  scoringMode: savedPrefs.scoringMode ?? "leak_penalty",
+  fireMode: savedPrefs.fireMode ?? "manual",
   hitEffectStyle: savedPrefs.hitEffectStyle === "classic" ? "classic" : "enhanced",
   hitsoundEnabled: savedPrefs.hitsoundEnabled ?? true,
   scrollApproachMs: savedPrefs.scrollApproachMs ?? 650,
   inputOffsetMs: savedPrefs.inputOffsetMs ?? savedPrefs.audioOffsetMs ?? 0,
   hitsoundOffsetMs: savedPrefs.hitsoundOffsetMs ?? 0,
   upscroll: savedPrefs.upscroll ?? false,
-  muted: false
+  muted: false,
+  devMode: savedPrefs.devMode ?? true,
+  visual: sanitizeVisualTuning(savedPrefs.visual)
 };
+var currentScreen = "title";
+var activeMatchPlayerIndex = getPlayerIndexForSide(settings.visual.playerSide);
 var audioCtx = null;
 var synth = null;
 var clock = null;
@@ -8399,15 +9180,24 @@ var lastMatchResult = null;
 var replayPlaybackEvents = null;
 var replayCursor = 0;
 var rafId = 0;
+var titleRafId = 0;
 var lastSeenEffectId = 0;
 var playedHitsoundIds = /* @__PURE__ */ new Set();
 var importedAudioBytes = /* @__PURE__ */ new Map();
 var decodedAudioCache = /* @__PURE__ */ new Map();
 var bgImageCache = /* @__PURE__ */ new Map();
 var activeBackgroundImage = null;
-var lobbyScreen = document.getElementById("lobby-screen");
-var matchScreen = document.getElementById("match-screen");
-var resultsScreen = document.getElementById("results-screen");
+var appEl = document.getElementById("app");
+var screenEls = {
+  title: document.getElementById("title-screen"),
+  menu: document.getElementById("main-menu-screen"),
+  multiplayer: document.getElementById("multiplayer-screen"),
+  singleplayer: document.getElementById("singleplayer-screen"),
+  lobby: document.getElementById("lobby-screen"),
+  settings: document.getElementById("settings-screen"),
+  match: document.getElementById("match-screen"),
+  results: document.getElementById("results-screen")
+};
 var pauseModal = document.getElementById("pause-modal");
 var songListEl = document.getElementById("song-list");
 var rouletteBanner = document.getElementById("roulette-banner");
@@ -8419,6 +9209,10 @@ function ensureAudio() {
     synth = new ProceduralAudioSynth(audioCtx);
     clock = new AudioClock(audioCtx);
   }
+  if (audioCtx.state === "suspended") {
+    audioCtx.resume().catch(() => {
+    });
+  }
   clock.userOffsetMs = settings.inputOffsetMs;
   clock.setVolume(0.75, settings.muted);
   return {
@@ -8427,10 +9221,75 @@ function ensureAudio() {
     clock
   };
 }
-function showScreen(name) {
-  lobbyScreen.classList.toggle("hidden", name !== "lobby");
-  matchScreen.classList.toggle("hidden", name !== "match");
-  resultsScreen.classList.toggle("hidden", name !== "results");
+function drawTitleBackdropFrame(ts) {
+  if (currentScreen !== "title") {
+    titleRafId = 0;
+    return;
+  }
+  const canvas = document.getElementById("title-bg-canvas");
+  if (canvas) {
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(320, Math.floor(rect.width || window.innerWidth));
+    const h = Math.max(320, Math.floor(rect.height || window.innerHeight));
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+    }
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const tSec = ts * 1e-3;
+      ctx.strokeStyle = "rgba(212, 255, 51, 0.12)";
+      ctx.lineWidth = 1;
+      for (let i = -2; i <= 2; i++) {
+        const off = (tSec * 24 + i * 160) % (w + 260) - 130;
+        ctx.beginPath();
+        ctx.moveTo(off, h);
+        ctx.lineTo(off + 190, 0);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.24)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.72);
+      ctx.lineTo(w * 0.3, h * 0.72);
+      ctx.lineTo(w * 0.34, h * 0.68);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255, 51, 85, 0.24)";
+      ctx.beginPath();
+      ctx.moveTo(w, h * 0.28);
+      ctx.lineTo(w * 0.7, h * 0.28);
+      ctx.lineTo(w * 0.66, h * 0.32);
+      ctx.stroke();
+    }
+  }
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  if (!reduced) {
+    titleRafId = requestAnimationFrame(drawTitleBackdropFrame);
+  }
+}
+function showScreen(name, updateHash = true) {
+  currentScreen = name;
+  for (const [id, el] of Object.entries(screenEls)) {
+    el.classList.toggle("hidden", id !== name);
+  }
+  const washMode = name === "lobby" || name === "results" ? "faction" : name === "title" ? "subtle" : "none";
+  appEl.setAttribute("data-wash", washMode);
+  if (updateHash && window.location.hash !== HASH_BY_SCREEN[name]) {
+    try {
+      history.replaceState(null, "", HASH_BY_SCREEN[name]);
+    } catch {
+    }
+  }
+  if (titleRafId) {
+    cancelAnimationFrame(titleRafId);
+    titleRafId = 0;
+  }
+  if (name === "title") {
+    titleRafId = requestAnimationFrame(drawTitleBackdropFrame);
+  }
 }
 function computeMatchBannerText() {
   if (!activeMatchBannerMode) return "";
@@ -8449,20 +9308,64 @@ function computeMatchBannerText() {
   });
 }
 function syncToolbarLabels() {
-  const hitsoundBtn = document.getElementById("btn-hitsound");
   const hitFxBtn = document.getElementById("btn-hitfx");
-  const muteBtn = document.getElementById("btn-mute");
-  if (hitsoundBtn) {
-    hitsoundBtn.textContent = t(settings.locale, settings.hitsoundEnabled ? "btn_hitsound_on" : "btn_hitsound_off");
-    hitsoundBtn.classList.toggle("is-off", !settings.hitsoundEnabled);
-  }
   if (hitFxBtn) {
     hitFxBtn.textContent = t(settings.locale, settings.hitEffectStyle === "enhanced" ? "btn_fx_enhanced" : "btn_fx_classic");
   }
+  const hsBtn = document.getElementById("btn-hitsound");
+  if (hsBtn) {
+    hsBtn.textContent = t(settings.locale, settings.hitsoundEnabled ? "btn_hitsound_on" : "btn_hitsound_off");
+  }
+  const muteBtn = document.getElementById("btn-mute");
   if (muteBtn) {
     muteBtn.textContent = t(settings.locale, settings.muted ? "btn_music_off" : "btn_music_on");
-    muteBtn.classList.toggle("is-off", settings.muted);
   }
+  const dbgBtn = document.getElementById("btn-debug");
+  if (dbgBtn) {
+    dbgBtn.classList.toggle("hidden", !settings.devMode);
+  }
+}
+function syncVisualControls() {
+  applyVisualThemeToDocument(settings.visual, appEl);
+  const isLeft = settings.visual.playerSide === "left";
+  for (const [leftId, rightId] of [
+    [
+      "btn-lobby-side-left",
+      "btn-lobby-side-right"
+    ],
+    [
+      "btn-st-side-left",
+      "btn-st-side-right"
+    ]
+  ]) {
+    const bL = document.getElementById(leftId);
+    const bR = document.getElementById(rightId);
+    if (bL) bL.classList.toggle("active-blue", isLeft);
+    if (bR) bR.classList.toggle("active-red", !isLeft);
+  }
+  const cfgPanel = document.getElementById("lobby-config-panel");
+  if (cfgPanel) {
+    cfgPanel.classList.toggle("f1-blue", isLeft);
+    cfgPanel.classList.toggle("f1-red", !isLeft);
+  }
+  const gradRange = document.getElementById("opt-grad-intensity");
+  const gradVal = document.getElementById("val-grad-intensity");
+  if (gradRange) gradRange.value = String(settings.visual.factionGradIntensity);
+  if (gradVal) gradVal.textContent = `${settings.visual.factionGradIntensity}%`;
+  const laySel = document.getElementById("opt-battle-layout");
+  if (laySel) laySel.value = settings.visual.battleLayout;
+  const skinSel = document.getElementById("opt-note-skin");
+  if (skinSel) skinSel.value = settings.visual.noteSkin;
+  const chamSel = document.getElementById("opt-chamfer-preset");
+  if (chamSel) chamSel.value = settings.visual.chamferPreset;
+  const devChk = document.getElementById("opt-dev-mode");
+  if (devChk) devChk.checked = settings.devMode;
+  syncToolbarLabels();
+}
+function setPlayerSide(side) {
+  settings.visual.playerSide = side;
+  savePrefs(settings);
+  syncVisualControls();
 }
 function setLocale(locale) {
   settings.locale = locale;
@@ -8473,17 +9376,13 @@ function setLocale(locale) {
   });
   renderSongCards();
   syncToolbarLabels();
-  syncCalibrationSummary();
   syncScrollSummary();
+  syncCalibrationSummary();
   calibrationModal?.syncUI();
   scrollModal?.syncUI();
-  debugPanel?.setLocale(locale);
-  if (debugPanel && activeEngine) {
-    const snap = activeEngine.getSnapshot();
-    debugPanel.syncConfig(activeConfig, snap.players[0].isBot, settings.hitEffectStyle, settings.hitsoundEnabled);
-  }
   activeMatchBanner = computeMatchBannerText();
-  if (!resultsScreen.classList.contains("hidden") && lastMatchResult) {
+  debugPanel?.setLocale(locale);
+  if (lastMatchResult && currentScreen === "results") {
     renderResultsBody(lastMatchResult);
   }
 }
@@ -8531,36 +9430,27 @@ function renderSongCards() {
     const versionDisplay = activeChart.versionName ?? diffText;
     const artistLine = isOsu ? `${group.artist}${group.creator ? ` // ${group.creator}` : ""}` : group.artist;
     const card = document.createElement("div");
-    card.className = `song-group-card ${isGroupSelected ? "selected" : ""}`;
+    card.className = `song-card ${isGroupSelected ? "selected" : ""}`;
     card.dataset.groupId = group.groupId;
     card.dataset.selectedSongId = activeChart.id;
-    card.style.setProperty("--diff-color", borderColor);
+    card.style.setProperty("--diff-border-color", borderColor);
     card.setAttribute("role", "button");
     card.tabIndex = 0;
     card.innerHTML = `
-      <div class="song-card-head">
+      <div class="song-card-top">
         <div>
-          <div class="song-title-row">
-            <span class="song-title">${group.title}</span>
-            ${isOsu ? `<span class="song-osu-tag">${t(settings.locale, "osz_badge")}</span>` : ""}
+          <div class="song-card-title">
+            ${isOsu ? `<span class="osz-tag">${t(settings.locale, "osz_badge")}</span>` : ""}${group.title}
           </div>
-          <div class="song-sub">${artistLine}</div>
+          <div class="song-card-sub">${artistLine}</div>
         </div>
+        <span class="badge-chip" style="background:${activeChart.accentColor};color:${badgeTextColor}">\u2605 ${activeChart.starRating.toFixed(2)} ${diffText}</span>
       </div>
       <div class="song-card-bottom">
-        <div class="song-diff-info">
-          <div class="song-diff-pill-row">
-            <span class="song-star-badge" style="background:${activeChart.accentColor};color:${badgeTextColor}">\u2605 ${activeChart.starRating.toFixed(2)} ${diffText}</span>
-            <span class="song-diff-ver">${versionDisplay}</span>
-          </div>
-          <div class="song-meta">
-            <span>${activeChart.bpm} BPM</span>
-            <span>OD ${(activeChart.overallDifficulty ?? 8).toFixed(1)}</span>
-            <span>${activeChart.notes.length} ${notesUnit}</span>
-            <span>${activeSec}${secUnit}</span>
-          </div>
+        <div class="song-card-meta">
+          ${versionDisplay} \xB7 ${activeChart.bpm} BPM \xB7 OD ${(activeChart.overallDifficulty ?? 8).toFixed(1)} \xB7 ${activeChart.notes.length} ${notesUnit} \xB7 ${activeSec}${secUnit}
         </div>
-        <div class="song-diff-dots"></div>
+        <div class="diff-dots-row"></div>
       </div>
     `;
     card.addEventListener("click", () => {
@@ -8574,7 +9464,7 @@ function renderSongCards() {
         renderSongCards();
       }
     });
-    const dotsWrap = card.querySelector(".song-diff-dots");
+    const dotsWrap = card.querySelector(".diff-dots-row");
     for (const chart of group.charts) {
       const dotTier = t(settings.locale, `diff_${chart.difficulty}`);
       const dot = document.createElement("button");
@@ -8602,7 +9492,7 @@ function renderSongCards() {
         e.stopPropagation();
         removeImportedPack(group.packId);
       });
-      card.appendChild(rmBtn);
+      dotsWrap.appendChild(rmBtn);
     }
     songListEl.appendChild(card);
   }
@@ -8692,17 +9582,57 @@ async function restorePersistedOszPacks() {
   }
   renderSongCards();
 }
-function bindLobbyControls() {
-  const botDiffSel = document.getElementById("opt-bot-diff");
-  const botStratSel = document.getElementById("opt-bot-strat");
-  const scoringSel = document.getElementById("opt-scoring");
-  const fireSel = document.getElementById("opt-fire");
-  const hitFxSel = document.getElementById("opt-hit-fx");
-  const hitsoundChk = document.getElementById("opt-hitsound");
-  const upscrollChk = document.getElementById("opt-upscroll");
-  const watchChk = document.getElementById("opt-watch");
-  const forceSongChk = document.getElementById("opt-force-song");
-  const startBtn = document.getElementById("btn-start-match");
+function bindTreeAndControls() {
+  const titleEl = screenEls.title;
+  const enterFromTitle = () => {
+    if (currentScreen !== "title") return;
+    ensureAudio();
+    showScreen("menu");
+  };
+  titleEl.addEventListener("click", (e) => {
+    const target = e.target;
+    if (target?.closest("[data-stop-title]")) return;
+    enterFromTitle();
+  });
+  document.getElementById("btn-title-enter")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    enterFromTitle();
+  });
+  document.querySelectorAll("[data-nav]").forEach((el) => {
+    el.addEventListener("click", () => {
+      if (el.disabled || el.classList.contains("is-locked")) return;
+      const dest = el.dataset.nav;
+      if (dest && dest in screenEls) {
+        showScreen(dest);
+      }
+    });
+  });
+  document.querySelectorAll("[data-st-tab]").forEach((tabBtn) => {
+    tabBtn.addEventListener("click", () => {
+      const targetTab = tabBtn.dataset.stTab;
+      document.querySelectorAll("[data-st-tab]").forEach((b) => {
+        const active = b.dataset.stTab === targetTab;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+      document.querySelectorAll("[data-st-pane]").forEach((pane) => {
+        pane.classList.toggle("hidden", pane.dataset.stPane !== targetTab);
+      });
+    });
+  });
+  document.querySelectorAll("[data-set-side]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const side = btn.dataset.setSide === "right" ? "right" : "left";
+      setPlayerSide(side);
+    });
+  });
+  document.querySelectorAll(".lang-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const lang = btn.dataset.lang;
+      if (lang) setLocale(lang);
+    });
+  });
   const dropzone = document.getElementById("osz-dropzone");
   const fileInput = document.getElementById("osz-file-input");
   const browseBtn = document.getElementById("osz-browse-btn");
@@ -8738,17 +9668,29 @@ function bindLobbyControls() {
       fileInput.value = "";
     }
   });
+  const botDiffSel = document.getElementById("opt-bot-diff");
+  const botStratSel = document.getElementById("opt-bot-strat");
+  const scoringSel = document.getElementById("opt-scoring");
+  const fireSel = document.getElementById("opt-fire");
+  const hitFxSel = document.getElementById("opt-hit-fx");
+  const hitsoundChk = document.getElementById("opt-hitsound");
+  const upscrollChk = document.getElementById("opt-upscroll");
+  const watchChk = document.getElementById("opt-watch");
+  const forceSongChk = document.getElementById("opt-force-song");
+  const devModeChk = document.getElementById("opt-dev-mode");
+  const gradRange = document.getElementById("opt-grad-intensity");
+  const layoutSel = document.getElementById("opt-battle-layout");
+  const skinSel = document.getElementById("opt-note-skin");
+  const chamferSel = document.getElementById("opt-chamfer-preset");
+  scoringSel.value = settings.scoringMode;
+  fireSel.value = settings.fireMode;
   hitFxSel.value = settings.hitEffectStyle;
   hitsoundChk.checked = settings.hitsoundEnabled;
+  upscrollChk.checked = settings.upscroll;
+  devModeChk.checked = settings.devMode;
   syncScrollSummary();
   syncCalibrationSummary();
-  upscrollChk.checked = settings.upscroll;
-  document.querySelectorAll(".lang-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const lang = btn.dataset.lang;
-      if (lang) setLocale(lang);
-    });
-  });
+  syncVisualControls();
   botDiffSel.addEventListener("change", () => {
     settings.botDifficulty = botDiffSel.value;
   });
@@ -8757,27 +9699,17 @@ function bindLobbyControls() {
   });
   scoringSel.addEventListener("change", () => {
     settings.scoringMode = scoringSel.value;
+    savePrefs(settings);
   });
   fireSel.addEventListener("change", () => {
     settings.fireMode = fireSel.value;
+    savePrefs(settings);
   });
   hitFxSel.addEventListener("change", () => {
-    settings.hitEffectStyle = hitFxSel.value;
-    savePrefs(settings);
-    syncToolbarLabels();
+    setHitEffectStyle(hitFxSel.value);
   });
   hitsoundChk.addEventListener("change", () => {
-    settings.hitsoundEnabled = hitsoundChk.checked;
-    savePrefs(settings);
-    syncToolbarLabels();
-    syncCalibrationSummary();
-    calibrationModal?.syncUI();
-  });
-  document.getElementById("btn-open-scroll")?.addEventListener("click", () => {
-    scrollModal?.open();
-  });
-  document.getElementById("btn-open-calibration")?.addEventListener("click", () => {
-    calibrationModal?.open();
+    toggleHitsound(hitsoundChk.checked);
   });
   upscrollChk.addEventListener("change", () => {
     settings.upscroll = upscrollChk.checked;
@@ -8790,8 +9722,74 @@ function bindLobbyControls() {
   forceSongChk.addEventListener("change", () => {
     settings.forceP1Song = forceSongChk.checked;
   });
-  startBtn.addEventListener("click", () => {
+  devModeChk.addEventListener("change", () => {
+    settings.devMode = devModeChk.checked;
+    savePrefs(settings);
+    syncToolbarLabels();
+    if (!settings.devMode) debugPanel?.toggle(false);
+  });
+  gradRange.addEventListener("input", () => {
+    settings.visual.factionGradIntensity = Number(gradRange.value);
+    savePrefs(settings);
+    syncVisualControls();
+  });
+  layoutSel.addEventListener("change", () => {
+    settings.visual.battleLayout = layoutSel.value;
+    savePrefs(settings);
+    syncVisualControls();
+  });
+  skinSel.addEventListener("change", () => {
+    settings.visual.noteSkin = skinSel.value;
+    savePrefs(settings);
+    syncVisualControls();
+  });
+  chamferSel.addEventListener("change", () => {
+    settings.visual.chamferPreset = chamferSel.value;
+    savePrefs(settings);
+    syncVisualControls();
+  });
+  document.getElementById("btn-reset-visual")?.addEventListener("click", () => {
+    settings.visual = {
+      ...DEFAULT_VISUAL_TUNING
+    };
+    savePrefs(settings);
+    syncVisualControls();
+  });
+  document.getElementById("btn-open-scroll")?.addEventListener("click", () => scrollModal?.open());
+  document.getElementById("btn-settings-scroll")?.addEventListener("click", () => scrollModal?.open());
+  document.getElementById("btn-open-calibration")?.addEventListener("click", () => calibrationModal?.open());
+  document.getElementById("btn-settings-calib")?.addEventListener("click", () => calibrationModal?.open());
+  document.getElementById("btn-start-match")?.addEventListener("click", () => {
     startNewMatch();
+  });
+  window.addEventListener("keydown", (e) => {
+    const tag = e.target?.tagName;
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+    const calibOpen = !document.getElementById("calibration-modal")?.classList.contains("hidden");
+    const scrollOpen = !document.getElementById("scroll-modal")?.classList.contains("hidden");
+    if (calibOpen || scrollOpen) return;
+    if (currentScreen === "title" && (e.code === "Enter" || e.code === "Space")) {
+      e.preventDefault();
+      enterFromTitle();
+      return;
+    }
+    if (e.code === "Escape" && currentScreen !== "match") {
+      const parent = PARENT_SCREEN[currentScreen];
+      if (parent) {
+        e.preventDefault();
+        showScreen(parent);
+      }
+    }
+  });
+  window.addEventListener("hashchange", () => {
+    const target = screenFromHash(window.location.hash);
+    if (!target || target === currentScreen) return;
+    if (target === "match" && !activeEngine) return;
+    if (target === "results" && !lastMatchResult) return;
+    if (currentScreen === "match" && target !== "match") {
+      stopCurrentMatch();
+    }
+    showScreen(target, false);
   });
 }
 async function startNewMatch() {
@@ -8887,16 +9885,24 @@ async function launchEngineWithConfig(params) {
     fireMode: settings.fireMode,
     scrollApproachMs: settings.scrollApproachMs
   });
-  const p2BaseProfile = BOT_PROFILES[settings.botDifficulty];
-  const p2Profile = {
-    ...p2BaseProfile,
+  activeMatchPlayerIndex = getPlayerIndexForSide(settings.visual.playerSide);
+  const oppProfile = {
+    ...BOT_PROFILES[settings.botDifficulty],
     fireStrategy: settings.botStrategy
   };
-  const p1WatchProfile = settings.watchMode ? {
+  const watchProfile = settings.watchMode ? {
     ...BOT_PROFILES.ace,
     name: t(settings.locale, "label_autoplay_ai"),
     fireStrategy: "adaptive"
   } : void 0;
+  const humanSetup = {
+    label: settings.watchMode ? t(settings.locale, "label_autoplay_ai") : t(settings.locale, "label_player1"),
+    botProfile: watchProfile
+  };
+  const rivalSetup = {
+    label: oppProfile.name,
+    botProfile: oppProfile
+  };
   activeEngine = new MatchEngine({
     song: params.song,
     matchSeed: params.seed,
@@ -8904,16 +9910,10 @@ async function launchEngineWithConfig(params) {
     p2PickId: params.p2PickId,
     p1: params.isReplay ? {
       label: t(settings.locale, "label_replay_p1")
-    } : {
-      label: settings.watchMode ? t(settings.locale, "label_autoplay_ai") : t(settings.locale, "label_player1"),
-      botProfile: p1WatchProfile
-    },
+    } : activeMatchPlayerIndex === 0 ? humanSetup : rivalSetup,
     p2: params.isReplay ? {
       label: t(settings.locale, "label_replay_p2")
-    } : {
-      label: p2Profile.name,
-      botProfile: p2Profile
-    },
+    } : activeMatchPlayerIndex === 1 ? humanSetup : rivalSetup,
     config: activeConfig,
     recordReplay: !params.isReplay
   });
@@ -8932,10 +9932,10 @@ async function launchEngineWithConfig(params) {
   renderer.resetEffects();
   renderer.resize();
   if (!debugPanel) {
-    debugPanel = new DebugPanel(matchScreen, settings.locale, {
+    debugPanel = new DebugPanel(screenEls.match, settings.locale, {
       onInjectBurst: (amt) => {
         if (!activeEngine) return;
-        activeEngine.injectDebugAttack(0, amt);
+        activeEngine.injectDebugAttack(activeMatchPlayerIndex, amt);
         if (!settings.muted) {
           synth?.playAttackSent(amt > 10 ? "overdrive" : amt > 5 ? "assault" : "skirmish", 0.4);
         }
@@ -8943,9 +9943,9 @@ async function launchEngineWithConfig(params) {
       onToggleWatchMode: () => {
         if (!activeEngine || replayPlaybackEvents) return;
         const snap = activeEngine.getSnapshot();
-        const nextWatch = !snap.players[0].isBot;
+        const nextWatch = !snap.players[activeMatchPlayerIndex].isBot;
         settings.watchMode = nextWatch;
-        activeEngine.setPlayerBot(0, nextWatch ? {
+        activeEngine.setPlayerBot(activeMatchPlayerIndex, nextWatch ? {
           ...BOT_PROFILES.ace,
           name: t(settings.locale, "label_autoplay_ai"),
           fireStrategy: "adaptive"
@@ -8983,28 +9983,38 @@ function setHitEffectStyle(style) {
   if (hitFxSel) hitFxSel.value = style;
   syncToolbarLabels();
   if (debugPanel && activeEngine) {
-    debugPanel.syncConfig(activeConfig, activeEngine.getSnapshot().players[0].isBot, settings.hitEffectStyle, settings.hitsoundEnabled);
+    debugPanel.syncConfig(activeConfig, activeEngine.getSnapshot().players[activeMatchPlayerIndex].isBot, settings.hitEffectStyle, settings.hitsoundEnabled);
   }
 }
 function syncScrollSummary() {
-  const summaryEl = document.getElementById("lobby-scroll-summary");
-  if (!summaryEl) return;
   const ms = Math.round(settings.scrollApproachMs);
   const spd = approachMsToOsuSpeed(ms).toFixed(1);
-  summaryEl.textContent = t(settings.locale, "scroll_summary_fmt", {
+  const text = t(settings.locale, "scroll_summary_fmt", {
     ms,
     spd
   });
+  for (const id of [
+    "lobby-scroll-summary",
+    "settings-scroll-summary"
+  ]) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
 }
 function syncCalibrationSummary() {
-  const summaryEl = document.getElementById("lobby-offset-summary");
-  if (!summaryEl) return;
   const inStr = `${settings.inputOffsetMs >= 0 ? "+" : ""}${settings.inputOffsetMs}`;
   const hsStr = settings.hitsoundEnabled ? `${settings.hitsoundOffsetMs}ms` : t(settings.locale, "calib_hitsound_off_badge");
-  summaryEl.textContent = t(settings.locale, "calib_summary_fmt", {
+  const text = t(settings.locale, "calib_summary_fmt", {
     in: inStr,
     hs: hsStr
   });
+  for (const id of [
+    "lobby-offset-summary",
+    "settings-offset-summary"
+  ]) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
 }
 function toggleHitsound(forced) {
   settings.hitsoundEnabled = forced ?? !settings.hitsoundEnabled;
@@ -9015,7 +10025,7 @@ function toggleHitsound(forced) {
   syncCalibrationSummary();
   calibrationModal?.syncUI();
   if (debugPanel && activeEngine) {
-    debugPanel.syncConfig(activeConfig, activeEngine.getSnapshot().players[0].isBot, settings.hitEffectStyle, settings.hitsoundEnabled);
+    debugPanel.syncConfig(activeConfig, activeEngine.getSnapshot().players[activeMatchPlayerIndex].isBot, settings.hitEffectStyle, settings.hitsoundEnabled);
   }
 }
 function gameLoop() {
@@ -9036,8 +10046,9 @@ function gameLoop() {
     }
     activeEngine.step(songTimeMs);
     const snapshot = activeEngine.getSnapshot();
+    const yIdx = activeMatchPlayerIndex;
     if (settings.hitsoundEnabled && synth) {
-      for (const popup of snapshot.players[0].recentPopups) {
+      for (const popup of snapshot.players[yIdx].recentPopups) {
         if (!playedHitsoundIds.has(popup.id)) {
           playedHitsoundIds.add(popup.id);
           synth.playHitSound(popup, 0.62, settings.hitsoundOffsetMs);
@@ -9053,10 +10064,10 @@ function gameLoop() {
         if (ef.id > lastSeenEffectId) {
           lastSeenEffectId = ef.id;
           if (ef.type === "attack_sent") {
-            synth.playAttackSent(ef.tier ?? "skirmish", ef.playerIndex === 0 ? 0.45 : 0.3);
-          } else if (ef.type === "attack_canceled" && ef.playerIndex === 0) {
+            synth.playAttackSent(ef.tier ?? "skirmish", ef.playerIndex === yIdx ? 0.45 : 0.3);
+          } else if (ef.type === "attack_canceled" && ef.playerIndex === yIdx) {
             synth.playSfx("cancel", 0.42);
-          } else if (ef.type === "junk_spawned" && ef.playerIndex === 0) {
+          } else if (ef.type === "junk_spawned" && ef.playerIndex === yIdx) {
             synth.playSfx("junk_lock", 0.38);
           }
         }
@@ -9069,7 +10080,9 @@ function gameLoop() {
       matchBanner: activeMatchBanner,
       locale: settings.locale,
       hitEffectStyle: settings.hitEffectStyle,
-      backgroundImage: activeBackgroundImage
+      backgroundImage: activeBackgroundImage,
+      visualTuning: settings.visual,
+      interactiveYou: !settings.watchMode && !replayPlaybackEvents
     });
     debugPanel?.update(snapshot, activeConfig);
     if (snapshot.finished && snapshot.result) {
@@ -9107,10 +10120,11 @@ function renderResultsBody(result) {
   const sub = document.getElementById("res-winner-sub");
   const gridEl = document.getElementById("res-grid");
   const loc = settings.locale;
-  if (result.winner === 0) {
+  const yIdx = activeMatchPlayerIndex;
+  if (result.winner === yIdx) {
     banner.textContent = t(loc, "res_victory");
     banner.className = "res-banner win";
-  } else if (result.winner === 1) {
+  } else if (result.winner === 1 - yIdx) {
     banner.textContent = t(loc, "res_defeat");
     banner.className = "res-banner lose";
   } else {
@@ -9123,15 +10137,27 @@ function renderResultsBody(result) {
     reason: reasonText,
     viol: result.telemetry.auditViolations
   });
-  const renderCol = (idx, title) => {
+  const renderCol = (idx) => {
     const s = result.scores[idx];
     const tStats = result.telemetry.players[idx];
+    const isYou = idx === yIdx;
+    const isBlue = idx === 0;
+    const factionLabel = isBlue ? t(loc, "res_blue_1p") : t(loc, "res_red_2p");
+    const title = isYou ? settings.watchMode ? t(loc, "res_p1_auto") : t(loc, "res_p1_you") : t(loc, "res_opponent", {
+      name: BOT_PROFILES[settings.botDifficulty].name
+    });
     const junkCleared = s.junkPerfect + s.junkGreat;
     const junkClearPct = s.junkReceived === 0 ? "100.0%" : `${(junkCleared / s.junkReceived * 100).toFixed(1)}%`;
     return `
-      <div class="res-card ${result.winner === idx ? "winner-card" : ""}">
-        <h3>${title}</h3>
-        <div class="res-big-score">${s.matchScore.toFixed(2)}%</div>
+      <div class="f1-panel f1-reticle ${isBlue ? "f1-blue" : "f1-red"} res-card">
+        <div class="res-card-head">
+          <div>
+            <div class="mono-tag ${isBlue ? "text-blue" : "text-red"}">${factionLabel}</div>
+            <h3>${title}</h3>
+          </div>
+          ${isYou ? `<span class="brand-tag">${t(loc, "hud_you")}</span>` : ""}
+        </div>
+        <div class="res-big-score ${isBlue ? "text-blue" : "text-red"}">${s.matchScore.toFixed(2)}%</div>
         <div class="res-rows">
           <div><span>${t(loc, "res_row_orig_score")}</span><strong>${s.chartScore.toFixed(2)}%</strong></div>
           <div><span>${t(loc, "res_row_ex")}</span><strong>${s.exPrecision.toFixed(1)}%</strong></div>
@@ -9147,9 +10173,7 @@ function renderResultsBody(result) {
       </div>
     `;
   };
-  gridEl.innerHTML = renderCol(0, settings.watchMode ? t(loc, "res_p1_auto") : t(loc, "res_p1_you")) + renderCol(1, t(loc, "res_opponent", {
-    name: BOT_PROFILES[settings.botDifficulty].name
-  }));
+  gridEl.innerHTML = renderCol(0) + renderCol(1);
 }
 function showResults(result) {
   stopCurrentMatch();
@@ -9169,7 +10193,9 @@ function init() {
       hitsoundOffsetMs: settings.hitsoundOffsetMs,
       hitsoundEnabled: settings.hitsoundEnabled,
       scrollApproachMs: settings.scrollApproachMs,
-      upscroll: settings.upscroll
+      upscroll: settings.upscroll,
+      noteSkin: settings.visual.noteSkin,
+      playerSide: settings.visual.playerSide
     }),
     onChangeInputOffset: (nextMs) => {
       settings.inputOffsetMs = nextMs;
@@ -9194,7 +10220,9 @@ function init() {
       scrollApproachMs: settings.scrollApproachMs,
       upscroll: settings.upscroll,
       hitsoundEnabled: settings.hitsoundEnabled,
-      hitsoundOffsetMs: settings.hitsoundOffsetMs
+      hitsoundOffsetMs: settings.hitsoundOffsetMs,
+      noteSkin: settings.visual.noteSkin,
+      playerSide: settings.visual.playerSide
     }),
     onChangeScrollApproachMs: (nextMs) => {
       settings.scrollApproachMs = nextMs;
@@ -9210,12 +10238,12 @@ function init() {
       savePrefs(settings);
     }
   });
-  bindLobbyControls();
+  bindTreeAndControls();
   setLocale(settings.locale);
   inputManager = new InputManager({
     onLaneDown: (lane, ts) => {
       if (!activeEngine || !clock || clock.isPaused() || settings.watchMode) return;
-      const popup = activeEngine.handleInputDown(0, lane, clock.eventToSongTimeMs(ts));
+      const popup = activeEngine.handleInputDown(activeMatchPlayerIndex, lane, clock.eventToSongTimeMs(ts));
       if (popup && settings.hitsoundEnabled && synth) {
         playedHitsoundIds.add(popup.id);
         synth.playHitSound(popup, 0.65, settings.hitsoundOffsetMs);
@@ -9223,18 +10251,22 @@ function init() {
     },
     onLaneUp: (lane, ts) => {
       if (!activeEngine || !clock || clock.isPaused() || settings.watchMode) return;
-      activeEngine.handleInputUp(0, lane, clock.eventToSongTimeMs(ts));
+      activeEngine.handleInputUp(activeMatchPlayerIndex, lane, clock.eventToSongTimeMs(ts));
     },
     onFire: (ts) => {
       if (!activeEngine || !clock || clock.isPaused() || settings.watchMode) return;
-      activeEngine.triggerFire(0, clock.eventToSongTimeMs(ts));
+      activeEngine.triggerFire(activeMatchPlayerIndex, clock.eventToSongTimeMs(ts));
     },
     onTogglePause: () => togglePause(),
-    onToggleDebug: () => debugPanel?.toggle()
+    onToggleDebug: () => {
+      if (settings.devMode) debugPanel?.toggle();
+    }
   });
   inputManager.attach();
   document.getElementById("btn-pause")?.addEventListener("click", () => togglePause());
-  document.getElementById("btn-debug")?.addEventListener("click", () => debugPanel?.toggle());
+  document.getElementById("btn-debug")?.addEventListener("click", () => {
+    if (settings.devMode) debugPanel?.toggle();
+  });
   document.getElementById("btn-hitsound")?.addEventListener("click", () => toggleHitsound());
   document.getElementById("btn-hitfx")?.addEventListener("click", () => {
     setHitEffectStyle(settings.hitEffectStyle === "enhanced" ? "classic" : "enhanced");
@@ -9249,12 +10281,8 @@ function init() {
     showScreen("lobby");
   });
   document.getElementById("btn-resume")?.addEventListener("click", () => togglePause());
-  document.getElementById("btn-pause-scroll")?.addEventListener("click", () => {
-    scrollModal?.open();
-  });
-  document.getElementById("btn-pause-calibration")?.addEventListener("click", () => {
-    calibrationModal?.open();
-  });
+  document.getElementById("btn-pause-scroll")?.addEventListener("click", () => scrollModal?.open());
+  document.getElementById("btn-pause-calibration")?.addEventListener("click", () => calibrationModal?.open());
   document.getElementById("btn-restart")?.addEventListener("click", () => {
     if (activeSong) {
       activeMatchBannerMode = {
@@ -9280,7 +10308,9 @@ function init() {
   });
   document.getElementById("btn-rematch")?.addEventListener("click", () => startNewMatch());
   document.getElementById("btn-back-lobby")?.addEventListener("click", () => showScreen("lobby"));
-  showScreen("lobby");
+  const initialHashScreen = screenFromHash(window.location.hash);
+  const safeInitial = initialHashScreen && initialHashScreen !== "match" && initialHashScreen !== "results" ? initialHashScreen : "title";
+  showScreen(safeInitial);
   restorePersistedOszPacks();
 }
 init();

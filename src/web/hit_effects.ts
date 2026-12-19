@@ -1,5 +1,6 @@
 import type { JudgementPopup, Lane, TimingWindowsConfig } from '../core/types.ts';
 import { type Locale, t } from './i18n.ts';
+import { MASTER_THEME_TOKENS } from './visual_theme.ts';
 
 export type HitEffectStyle = 'enhanced' | 'classic';
 
@@ -311,9 +312,9 @@ export class HitEffectsManager {
     ctx.fill();
 
     // Early / Late subtle captions
-    ctx.globalAlpha = 0.65;
-    ctx.font = '600 9px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#94a3b8';
+    ctx.globalAlpha = 0.72;
+    ctx.font = `700 9px ${MASTER_THEME_TOKENS.fontMono}`;
+    ctx.fillStyle = MASTER_THEME_TOKENS.colors.muted;
     ctx.textAlign = 'left';
     ctx.fillText(t(locale, 'hud_early'), centerX - halfW, y + 14);
     ctx.textAlign = 'right';

@@ -3,9 +3,18 @@ import {
   computeOsuManiaTimingWindows,
 } from '../core/osu_judgement.ts';
 import type { JudgementTier } from '../core/types.ts';
+import {
+  drawAtomicNoteHead,
+  drawAtomicReceptors,
+} from './atomic_painters.ts';
 import type { AudioClock } from './audio_clock.ts';
 import type { ProceduralAudioSynth } from './audio_synth.ts';
 import { type Locale, t } from './i18n.ts';
+import {
+  MASTER_THEME_TOKENS,
+  type NoteSkinId,
+  type PlayerSide,
+} from './visual_theme.ts';
 
 export interface CalibrationState {
   locale: Locale;
@@ -14,6 +23,8 @@ export interface CalibrationState {
   hitsoundEnabled: boolean;
   scrollApproachMs: number;
   upscroll: boolean;
+  noteSkin?: NoteSkinId;
+  playerSide?: PlayerSide;
 }
 
 export interface CalibrationCallbacks {
@@ -558,23 +569,31 @@ export class CalibrationModal {
 
       if (this.judgedBeats.has(b)) continue;
 
-      // Single-lane practice note
+      // Single-lane practice note (atomic skin synced with BattleRenderer)
       const noteW = laneW - 14;
-      const noteH = 15;
+      const noteH = 16;
       const nx = lanePadX + 7;
-      ctx.fillStyle = isDownbeat ? '#38bdf8' : '#f8fafc';
-      ctx.strokeStyle = isDownbeat ? '#bae6fd' : '#cbd5e1';
-      ctx.lineWidth = 1.5;
-      this.roundRect(nx, by - noteH / 2, noteW, noteH, 4, true, true);
+      drawAtomicNoteHead(ctx, st.noteSkin ?? 'n1_prism', nx, by, noteW, noteH, !isDownbeat, false, false);
     }
 
-    // Receptor
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.88)';
-    ctx.fillRect(lanePadX, judgeY - 1.5, laneW, 3);
-    ctx.fillStyle = this.heldLane ? 'rgba(56, 189, 248, 0.45)' : 'rgba(30, 41, 59, 0.78)';
-    ctx.strokeStyle = this.heldLane ? '#38bdf8' : 'rgba(148, 163, 184, 0.55)';
-    ctx.lineWidth = 2;
-    this.roundRect(lanePadX + 6, judgeY - 8, laneW - 12, 16, 4, true, true);
+    // Receptor (single-lane atomic receptor)
+    const calFaction = st.playerSide === 'right'
+      ? MASTER_THEME_TOKENS.colors.red2P
+      : MASTER_THEME_TOKENS.colors.blue1P;
+    drawAtomicReceptors(
+      ctx,
+      st.noteSkin ?? 'n1_prism',
+      lanePadX,
+      laneW,
+      judgeY,
+      16,
+      [this.heldLane],
+      calFaction,
+      false,
+      st.upscroll,
+      false,
+      1,
+    );
 
     // Tap shockwave flashes
     this.flashes = this.flashes.filter((f) => nowPerf - f.startPerfMs <= f.durationMs);
@@ -607,11 +626,11 @@ export class CalibrationModal {
         ctx.save();
         ctx.globalAlpha = clamp(1 - age / 750, 0, 1);
         ctx.textAlign = 'center';
-        ctx.font = '800 17px Inter, system-ui, sans-serif';
+        ctx.font = `800 17px ${MASTER_THEME_TOKENS.fontUi}`;
         ctx.fillStyle = meta.color;
         const textY = st.upscroll ? topY + laneH * 0.62 : topY + laneH * 0.42;
         ctx.fillText(meta.label, lanePadX + laneW / 2, textY);
-        ctx.font = '700 12px ui-monospace, monospace';
+        ctx.font = `700 12px ${MASTER_THEME_TOKENS.fontMono}`;
         ctx.fillStyle = '#e2e8f0';
         ctx.fillText(formatSignedMs(this.lastDeltaMs, 1), lanePadX + laneW / 2, textY + 17);
         ctx.restore();
@@ -662,8 +681,8 @@ export class CalibrationModal {
       ctx.fill();
     }
 
-    ctx.font = '600 9px Inter, system-ui, sans-serif';
-    ctx.fillStyle = '#94a3b8';
+    ctx.font = `700 9px ${MASTER_THEME_TOKENS.fontMono}`;
+    ctx.fillStyle = MASTER_THEME_TOKENS.colors.muted;
     ctx.textAlign = 'left';
     ctx.fillText(t(st.locale, 'hud_early'), barX, barY + 14);
     ctx.textAlign = 'center';
