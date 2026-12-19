@@ -113,7 +113,7 @@ export class HitEffectsManager {
         }
       }
 
-      if (playerIndex === 0 && !isMini && p.hitErrorMs !== null && !isMiss) {
+      if (!isMini && p.hitErrorMs !== null && !isMiss) {
         this.timingTicks.push({
           errorMs: p.hitErrorMs,
           timeMs,

@@ -13,6 +13,7 @@ Deno.test('visual_theme: defaults lock in finalized Chrono-Prism F1/N1/V3/Left-B
   assert.equal(DEFAULT_VISUAL_TUNING.battleLayout, 'v3_clash');
   assert.equal(DEFAULT_VISUAL_TUNING.noteSkin, 'n1_prism');
   assert.equal(DEFAULT_VISUAL_TUNING.chamferPreset, 'standard');
+  assert.equal(DEFAULT_VISUAL_TUNING.screenShakeIntensity, 100);
   assert.equal(MASTER_THEME_TOKENS.colors.volt, '#d4ff33');
   assert.equal(MASTER_THEME_TOKENS.colors.blue1P, '#38bdf8');
   assert.equal(MASTER_THEME_TOKENS.colors.red2P, '#ff3355');
@@ -26,6 +27,7 @@ Deno.test('visual_theme: sanitizeVisualTuning clamps bounds and rejects invalid 
     noteSkin: 'classic_bar',
     chamferPreset: 'soft',
     highwayDimAlpha: 0.2,
+    screenShakeIntensity: 240,
   });
 
   assert.equal(sanitized.playerSide, 'right');
@@ -34,6 +36,7 @@ Deno.test('visual_theme: sanitizeVisualTuning clamps bounds and rejects invalid 
   assert.equal(sanitized.noteSkin, 'classic_bar');
   assert.equal(sanitized.chamferPreset, 'soft');
   assert.equal(sanitized.highwayDimAlpha, 0.70);
+  assert.equal(sanitized.screenShakeIntensity, 150);
   assert.equal(getPlayerIndexForSide('left'), 0);
   assert.equal(getPlayerIndexForSide('right'), 1);
 });

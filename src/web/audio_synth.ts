@@ -1,4 +1,5 @@
 import type { BurstTier, JudgementPopup, JudgementTier, SongDefinition } from '../core/types.ts';
+import { ATTACK_FLIGHT_MS } from './combat_impact.ts';
 
 function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
@@ -99,15 +100,15 @@ export class ProceduralAudioSynth {
       return [sig, sig];
     }));
 
-    // 2. Junk Defuse Chime (bright crystalline metallic chime + snap)
-    this.sfxBuffers.set('hit_junk', this.makeBuffer(sr, 0.095, (t, p) => {
+    // 2. Junk Defuse Chime (bright crystalline metallic chime + crisp crack snap)
+    this.sfxBuffers.set('hit_junk', this.makeBuffer(sr, 0.10, (t, p) => {
       const atk = Math.exp(-p * 10);
-      const snap = Math.sin(t * 98171.5) * 0.28 * Math.exp(-p * 30);
+      const snap = Math.sin(t * 98171.5) * Math.cos(t * 51349.2) * 0.48 * Math.exp(-p * 34);
       const chime =
-        Math.sin(2 * Math.PI * 1860 * t) * 0.34 +
-        Math.sin(2 * Math.PI * 2790 * t) * 0.24 +
-        Math.sin(2 * Math.PI * 3720 * t) * 0.14;
-      const sig = Math.tanh((chime * atk + snap) * 1.1);
+        Math.sin(2 * Math.PI * 1920 * t) * 0.36 +
+        Math.sin(2 * Math.PI * 2880 * t) * 0.25 +
+        Math.sin(2 * Math.PI * 3840 * t) * 0.14;
+      const sig = Math.tanh((chime * atk + snap) * 1.2);
       return [sig * 0.96, sig * 1.04];
     }));
 
@@ -129,40 +130,116 @@ export class ProceduralAudioSynth {
     this.sfxBuffers.set('tap', this.sfxBuffers.get('hit_perfect')!);
     this.sfxBuffers.set('junk_hit', this.sfxBuffers.get('hit_junk')!);
 
-    // 4. Attack Sent (skirmish / assault / overdrive)
-    this.sfxBuffers.set('send_skirmish', this.makeBuffer(sr, 0.18, (t, p) => {
-      const env = Math.sin(Math.PI * p) * (1 - p * 0.5);
-      const freq = 420 + 520 * p;
-      const sig = Math.sin(2 * Math.PI * freq * t) * 0.35;
-      return [sig * env, sig * env];
+    // 4. Attack Launch (crisp mechanical trigger latch click + accelerating plasma whip)
+    this.sfxBuffers.set('send_skirmish', this.makeBuffer(sr, 0.20, (t, p) => {
+      const latchEnv = Math.exp(-t * 145);
+      const latch = (Math.sin(2 * Math.PI * (1450 - 700 * p) * t) * 0.55 + Math.sin(t * 94111.3) * 0.45) * latchEnv;
+      const whooshEnv = Math.min(1, p * 9) * (1 - p * 0.65);
+      const freq = 360 + 680 * p * p;
+      const whip = Math.sin(2 * Math.PI * freq * t) * 0.32 * whooshEnv;
+      const sig = Math.tanh((latch + whip) * 1.15);
+      return [sig, sig];
     }));
-    this.sfxBuffers.set('send_assault', this.makeBuffer(sr, 0.24, (t, p) => {
-      const env = Math.sin(Math.PI * p) * (1 - p * 0.35);
-      const freq = 340 + 780 * p;
-      const sig = (Math.sin(2 * Math.PI * freq * t) + 0.5 * Math.sin(4 * Math.PI * freq * t)) * 0.28;
-      return [sig * env, sig * env];
+    this.sfxBuffers.set('send_assault', this.makeBuffer(sr, 0.22, (t, p) => {
+      const latchEnv = Math.exp(-t * 130);
+      const latch = (Math.sin(2 * Math.PI * (1620 - 800 * p) * t) * 0.62 + Math.sin(t * 97313.7) * 0.52) * latchEnv;
+      const whooshEnv = Math.min(1, p * 8) * (1 - p * 0.45);
+      const freq = 300 + 960 * p * p;
+      const whip = (Math.sin(2 * Math.PI * freq * t) + 0.45 * Math.sin(4 * Math.PI * freq * t)) * 0.30 * whooshEnv;
+      const sig = Math.tanh((latch + whip) * 1.25);
+      return [sig * 0.96, sig * 1.04];
     }));
-    this.sfxBuffers.set('send_overdrive', this.makeBuffer(sr, 0.32, (t, p) => {
-      const env = Math.sin(Math.PI * p);
-      const f1 = 220 + 980 * p;
-      const f2 = 330 + 1200 * p;
-      const sig = (Math.sin(2 * Math.PI * f1 * t) + Math.sin(2 * Math.PI * f2 * t)) * 0.25;
-      return [sig * env, sig * env];
+    this.sfxBuffers.set('send_overdrive', this.makeBuffer(sr, 0.24, (t, p) => {
+      const latchEnv = Math.exp(-t * 115);
+      const latch = (Math.sin(2 * Math.PI * 1850 * t) * 0.65 + Math.sin(t * 101119.3) * 0.58) * latchEnv;
+      const whooshEnv = Math.min(1, p * 7) * (1 - p * 0.35);
+      const f1 = 220 + 1120 * p * p;
+      const f2 = 330 + 1480 * p * p;
+      const whip = (Math.sin(2 * Math.PI * f1 * t) + 0.65 * Math.sin(2 * Math.PI * f2 * t)) * 0.28 * whooshEnv;
+      const sig = Math.tanh((latch + whip) * 1.32);
+      return [sig * 0.94, sig * 1.06];
     }));
 
-    // 4. Attack Cancel Clash
-    this.sfxBuffers.set('cancel', this.makeBuffer(sr, 0.22, (t, p) => {
-      const env = Math.exp(-p * 7);
-      const sig = (Math.sin(2 * Math.PI * 880 * t) + Math.sin(2 * Math.PI * 1320 * t)) * 0.26;
-      return [sig * env, sig * env];
+    // 4b. Tetris-Style "KA-LA!" Collision Crunch (rigid block/crystal 2-syllable slam)
+    const makeKaLaImpact = (
+      durSec: number,
+      subAmp: number,
+      clack2Sec: number,
+      clack3Sec: number | null,
+      drive: number,
+    ): AudioBuffer =>
+      this.makeBuffer(sr, durSec, (t) => {
+        let s = 0;
+        // Syllable 1: "KA" (0ms) — hard polycarbonate crack + woody-metal knock + chest thump
+        const kaCrack = Math.sin(t * 97313.3) * Math.cos(t * 53197.1) * 0.72 * Math.exp(-t * 165);
+        const kaKnock = Math.sin(2 * Math.PI * (1460 - 920 * Math.min(1, t / 0.038)) * t) * 0.52 * Math.exp(-t * 78);
+        const kaSub = Math.sin(2 * Math.PI * (132 - 74 * Math.min(1, t / 0.085)) * t) * subAmp * Math.exp(-t * 28);
+        s += kaCrack + kaKnock + kaSub;
+
+        // Syllable 2: "LA!" (~40ms) — crisp higher-pitched Tetris lock-in clack + crystal ring
+        if (t >= clack2Sec) {
+          const lt = t - clack2Sec;
+          const laSnap = Math.sin(lt * 104729.7) * Math.cos(lt * 43271.3) * 0.65 * Math.exp(-lt * 175);
+          const laBody =
+            (Math.sin(2 * Math.PI * (2180 - 1100 * Math.min(1, lt / 0.045)) * lt) * 0.50 +
+              Math.sin(2 * Math.PI * 3260 * lt) * 0.26) *
+            Math.exp(-lt * 46);
+          s += laSnap + laBody;
+        }
+
+        // Optional Syllable 3 (Overdrive): heavy armor-lock crunch
+        if (clack3Sec !== null && t >= clack3Sec) {
+          const ct = t - clack3Sec;
+          const cSnap = Math.sin(ct * 88211.1) * 0.45 * Math.exp(-ct * 140);
+          const cRing =
+            (Math.sin(2 * Math.PI * 1760 * ct) * 0.30 +
+              Math.sin(2 * Math.PI * 2640 * ct) * 0.22 +
+              Math.sin(2 * Math.PI * 74 * ct) * 0.48) *
+            Math.exp(-ct * 18);
+          s += cSnap + cRing;
+        }
+
+        const out = Math.tanh(s * drive);
+        return [out * 0.97, out * 1.03];
+      });
+
+    this.sfxBuffers.set('impact_skirmish', makeKaLaImpact(0.17, 0.42, 0.042, null, 1.18));
+    this.sfxBuffers.set('impact_assault', makeKaLaImpact(0.22, 0.58, 0.038, null, 1.30));
+    this.sfxBuffers.set('impact_overdrive', makeKaLaImpact(0.30, 0.72, 0.036, 0.074, 1.42));
+
+    // 5. Attack Cancel Clash ("KENG-KA!" metallic shield parry)
+    this.sfxBuffers.set('cancel', this.makeBuffer(sr, 0.24, (t) => {
+      const parry =
+        (Math.sin(2 * Math.PI * 1960 * t) * 0.42 +
+          Math.sin(2 * Math.PI * 2940 * t) * 0.30 +
+          Math.sin(t * 91813.3) * 0.35 * Math.exp(-t * 140)) *
+        Math.exp(-t * 26);
+      const punch = Math.sin(2 * Math.PI * 112 * t) * 0.36 * Math.exp(-t * 32);
+      let snap2 = 0;
+      if (t >= 0.034) {
+        const lt = t - 0.034;
+        snap2 = Math.sin(2 * Math.PI * (1320 + 440 * Math.min(1, lt / 0.06)) * lt) * 0.38 * Math.exp(-lt * 34);
+      }
+      const sig = Math.tanh((parry + punch + snap2) * 1.22);
+      return [sig, sig];
     }));
 
-    // 5. Junk Locked Warning
-    this.sfxBuffers.set('junk_lock', this.makeBuffer(sr, 0.20, (t, p) => {
-      const env = Math.exp(-p * 6);
-      const freq = p < 0.5 ? 620 : 460;
-      const sig = Math.sin(2 * Math.PI * freq * t) * 0.26;
-      return [sig * env, sig * env];
+    // 6. Junk Rack-Lock Drop ("KA-DA!" mechanical garbage materialize)
+    this.sfxBuffers.set('junk_lock', this.makeBuffer(sr, 0.19, (t) => {
+      const c1 =
+        (Math.sin(2 * Math.PI * (760 - 380 * Math.min(1, t / 0.035)) * t) * 0.52 +
+          Math.sin(t * 87113.1) * 0.35 * Math.exp(-t * 160)) *
+        Math.exp(-t * 58);
+      let c2 = 0;
+      if (t >= 0.044) {
+        const lt = t - 0.044;
+        c2 =
+          (Math.sin(2 * Math.PI * (540 - 250 * Math.min(1, lt / 0.045)) * lt) * 0.55 +
+            Math.sin(2 * Math.PI * 118 * lt) * 0.38) *
+          Math.exp(-lt * 38);
+      }
+      const sig = Math.tanh((c1 + c2) * 1.18);
+      return [sig, sig];
     }));
   }
 
@@ -208,8 +285,48 @@ export class ProceduralAudioSynth {
     src.start(Math.max(this.ctx.currentTime, ctxTimeSec));
   }
 
+  playPannedSfx(name: string, gainValue = 0.45, delayMs = 0, pan = 0): void {
+    const buf = this.sfxBuffers.get(name);
+    if (!buf) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const gain = this.ctx.createGain();
+    gain.gain.value = gainValue;
+    src.connect(gain);
+
+    if (pan !== 0 && typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      gain.connect(panner);
+      panner.connect(this.ctx.destination);
+    } else {
+      gain.connect(this.ctx.destination);
+    }
+
+    const delaySec = Math.max(0, delayMs) / 1000;
+    src.start(delaySec > 0 ? this.ctx.currentTime + delaySec : 0);
+  }
+
   playAttackSent(tier: BurstTier, gainValue = 0.48): void {
     this.playSfx(`send_${tier}`, gainValue);
+  }
+
+  /**
+   * Plays the full 2-stage Tetris-style attack audio sequence:
+   * 1) Immediate mechanical launch click + whip panned toward attacker (0ms)
+   * 2) Sample-accurate "KA-LA!" collision crunch panned toward defender (+210ms)
+   */
+  playAttackImpactSequence(
+    tier: BurstTier,
+    attackerIndex: 0 | 1,
+    isYouInvolved = true,
+  ): void {
+    const launchPan = attackerIndex === 0 ? -0.18 : 0.18;
+    const impactPan = attackerIndex === 0 ? 0.24 : -0.24;
+    const launchGain = isYouInvolved ? 0.46 : 0.30;
+    const impactGain = isYouInvolved ? 0.64 : 0.44;
+    this.playPannedSfx(`send_${tier}`, launchGain, 0, launchPan);
+    this.playPannedSfx(`impact_${tier}`, impactGain, ATTACK_FLIGHT_MS, impactPan);
   }
 
   playCalibrationHit(tier: JudgementTier, gainValue = 0.62, delayMs = 0): void {

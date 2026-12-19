@@ -10,11 +10,11 @@ import {
   drawAtomicHoldBody,
   drawAtomicNoteHead,
   drawAtomicReceptors,
-  drawDiamond,
   drawF1ArmorFrame,
   drawF1SlantedGaugeCells,
   drawFactionStageBackdrop,
 } from './atomic_painters.ts';
+import { CombatImpactManager } from './combat_impact.ts';
 import { type HitEffectStyle, HitEffectsManager } from './hit_effects.ts';
 import { type Locale, t } from './i18n.ts';
 import {
@@ -67,6 +67,7 @@ export class BattleRenderer {
   private width = 1200;
   private height = 740;
   private hitEffects = new HitEffectsManager();
+  private combatImpact = new CombatImpactManager();
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const c = canvas.getContext('2d');
@@ -77,6 +78,7 @@ export class BattleRenderer {
 
   resetEffects(): void {
     this.hitEffects.reset();
+    this.combatImpact.reset();
   }
 
   resize(): void {
@@ -135,11 +137,16 @@ export class BattleRenderer {
     const interactiveYou = opts.interactiveYou ?? true;
     const chamfer = resolveChamferMetrics(tuning.chamferPreset);
 
-    // 1. Top Broadcast Header Bar
+    // 1. Top Broadcast Header Bar (subtle 45% coupled shake so borders stay crisp)
+    const shakeIntensity = tuning.screenShakeIntensity;
+    const shake = this.combatImpact.getScreenShake(snapshot.effects, snapshot.timeMs, shakeIntensity);
     const topH = MASTER_THEME_TOKENS.arenaV3.topBarH;
+    ctx.save();
+    ctx.translate(shake.x * 0.45, shake.y * 0.45);
     this.drawV3TopBar(snapshot, w, topH, isLeftYou, interactiveYou, opts);
+    ctx.restore();
 
-    // 2. Arena Geometry
+    // 2. Arena Geometry + Stage Micro-Shake & Per-Player Knockback/Recoil Kinematics
     const crestH = MASTER_THEME_TOKENS.arenaV3.crestH;
     const crestY = topH + 10;
     const playTop = crestY + crestH + 6;
@@ -177,10 +184,35 @@ export class BattleRenderer {
     const leftX = towerX - gap - leftW;
     const rightX = towerX + towerW + gap;
 
-    // 3. Faction Crests above each Highway
+    const kin0 = this.combatImpact.getPlayerKinematics(
+      0,
+      snapshot.effects,
+      snapshot.timeMs,
+      isLeftYou && interactiveYou,
+      shakeIntensity,
+    );
+    const kin1 = this.combatImpact.getPlayerKinematics(
+      1,
+      snapshot.effects,
+      snapshot.timeMs,
+      !isLeftYou && interactiveYou,
+      shakeIntensity,
+    );
+
+    const lx = leftX + kin0.offsetX;
+    const lyTop = playTop + kin0.offsetY;
+    const lCrestY = crestY + kin0.offsetY;
+    const rx = rightX + kin1.offsetX;
+    const ryTop = playTop + kin1.offsetY;
+    const rCrestY = crestY + kin1.offsetY;
+
+    ctx.save();
+    ctx.translate(shake.x, shake.y);
+
+    // 3. Faction Crests above each Highway (move with player knockback/recoil)
     this.drawFactionCrest(
-      leftX,
-      crestY,
+      lx,
+      lCrestY,
       leftW,
       crestH,
       `1P · ${p0.label.toUpperCase()}`,
@@ -189,8 +221,8 @@ export class BattleRenderer {
       Math.round(chamfer.panelCutPx * 0.6),
     );
     this.drawFactionCrest(
-      rightX,
-      crestY,
+      rx,
+      rCrestY,
       rightW,
       crestH,
       `2P · ${p1.label.toUpperCase()}`,
@@ -200,23 +232,46 @@ export class BattleRenderer {
     );
 
     // 4. Left 1P Blue Highway & Right 2P Red Highway
-    this.drawHighway(p0, leftX, playTop, leftW, playH, snapshot, opts, tuning, {
+    this.drawHighway(p0, lx, lyTop, leftW, playH, snapshot, opts, tuning, {
       isPrimary: isLeftYou,
       isMini: !isLeftYou && leftW < 195,
       factionCol: C.blue1P,
     });
-    this.drawHighway(p1, rightX, playTop, rightW, playH, snapshot, opts, tuning, {
+    this.drawHighway(p1, rx, ryTop, rightW, playH, snapshot, opts, tuning, {
       isPrimary: !isLeftYou,
       isMini: isLeftYou && rightW < 195,
       factionCol: C.red2P,
     });
 
-    // 5. Central Clash Tower (F1 Chamfered Armor)
+    // Collision Armor Wall Flash when struck by enemy bolts
+    if (kin0.wallFlashAlpha > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = kin0.wallFlashAlpha * 0.9;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(lx + leftW - 3, lyTop, 5, playH);
+      ctx.fillStyle = C.red2P;
+      ctx.globalAlpha = kin0.wallFlashAlpha * 0.35;
+      ctx.fillRect(lx + leftW - 18, lyTop, 18, playH);
+      ctx.restore();
+    }
+    if (kin1.wallFlashAlpha > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = kin1.wallFlashAlpha * 0.9;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(rx - 2, ryTop, 5, playH);
+      ctx.fillStyle = C.blue1P;
+      ctx.globalAlpha = kin1.wallFlashAlpha * 0.35;
+      ctx.fillRect(rx, ryTop, 18, playH);
+      ctx.restore();
+    }
+
+    // 5. Central Clash Tower (F1 Chamfered Armor + Clash Impact Rim Flash)
     drawF1ArmorFrame(ctx, towerX, crestY, towerW, crestH + 6 + playH, {
-      accent: C.volt,
-      border: C.voltBorder,
+      accent: shake.clashFlash > 0.15 ? '#ffffff' : C.volt,
+      border: shake.clashFlash > 0.15 ? C.volt : C.voltBorder,
       fill: 'rgba(13, 19, 29, 0.94)',
       cutPx: chamfer.panelCutPx,
+      lineWidth: shake.clashFlash > 0.15 ? 2.4 : 1.5,
     });
 
     const tTop = crestY + 12;
@@ -247,7 +302,7 @@ export class BattleRenderer {
     const c1X = towerX + 12;
     const c2X = towerX + towerW - 12 - colW;
 
-    const drawInBadge = (bx: number, pObj: PlayerStateSnapshot) => {
+    const drawInBadge = (bx: number, pObj: PlayerStateSnapshot, popScale: number) => {
       const amt = pObj.pendingIncomingTotal;
       const soonest = pObj.incomingQueue.length > 0
         ? Math.min(...pObj.incomingQueue.map((pk: AttackPacket) => pk.settleAtMs))
@@ -257,11 +312,20 @@ export class BattleRenderer {
       const flash = urgent && Math.floor(Math.max(0, snapshot.timeMs) / 110) % 2 === 0;
 
       ctx.save();
-      ctx.fillStyle = amt > 0
+      if (popScale > 1.01) {
+        const cx = bx + colW / 2;
+        const cy = inY + 14;
+        ctx.translate(cx, cy);
+        ctx.scale(popScale, popScale);
+        ctx.translate(-cx, -cy);
+      }
+      ctx.fillStyle = popScale > 1.08
+        ? 'rgba(255, 255, 255, 0.28)'
+        : amt > 0
         ? (flash ? 'rgba(239, 68, 68, 0.45)' : urgent ? 'rgba(220, 38, 38, 0.34)' : 'rgba(255, 122, 26, 0.22)')
         : 'rgba(30, 41, 59, 0.45)';
       ctx.fillRect(bx, inY, colW, 28);
-      ctx.fillStyle = amt > 0 ? (urgent ? C.red2P : C.junk) : C.muted;
+      ctx.fillStyle = popScale > 1.08 ? C.volt : amt > 0 ? (urgent ? C.red2P : C.junk) : C.muted;
       ctx.fillRect(bx, inY, colW, 2);
       ctx.font = `800 10px ${FONT_MONO}`;
       ctx.textAlign = 'center';
@@ -275,8 +339,8 @@ export class BattleRenderer {
       );
       ctx.restore();
     };
-    drawInBadge(c1X, p0);
-    drawInBadge(c2X, p1);
+    drawInBadge(c1X, p0, kin0.inBadgeScale);
+    drawInBadge(c2X, p1, kin1.inBadgeScale);
 
     // Dual 20-Cell F1 Slanted Parallelogram AP Gauges
     const gTop = inY + 38;
@@ -334,15 +398,30 @@ export class BattleRenderer {
       ctx.fillText(t(opts.locale, 'hud_build_ap'), w / 2, spY);
     }
 
-    // 6. Cross-Arena Combat Laser Beams & Cancel Shockwaves
-    this.drawV3CombatEffects(snapshot, leftX + leftW, rightX, playTop + playH * 0.48, opts.locale);
+    // 6. Staggered Multi-Bolt Arcing Projectiles, Shrapnel Collisions & Cancel Parry
+    this.combatImpact.renderProjectilesAndImpacts(
+      ctx,
+      snapshot,
+      {
+        leftAttachX: lx + leftW,
+        rightAttachX: rx,
+        towerCenterX: w / 2,
+        midY: playTop + playH * 0.48,
+        leftInY: inY + 14,
+        rightInY: inY + 14,
+      },
+      opts.locale,
+    );
 
     // 7. Pre-song Countdown Overlay on Primary YOU Highway
     if (snapshot.timeMs < 0) {
-      const targetX = isLeftYou ? leftX : rightX;
+      const targetX = isLeftYou ? lx : rx;
       const targetW = isLeftYou ? leftW : rightW;
-      this.drawCountdownOverlay(snapshot, targetX, playTop, targetW, playH, opts, isLeftYou ? C.blue1P : C.red2P);
+      const targetY = isLeftYou ? lyTop : ryTop;
+      this.drawCountdownOverlay(snapshot, targetX, targetY, targetW, playH, opts, isLeftYou ? C.blue1P : C.red2P);
     }
+
+    ctx.restore();
   }
 
   private drawV3TopBar(
@@ -497,55 +576,6 @@ export class BattleRenderer {
     ctx.restore();
   }
 
-  private drawV3CombatEffects(
-    snapshot: MatchSnapshot,
-    leftRightEdge: number,
-    rightLeftEdge: number,
-    midY: number,
-    locale: Locale,
-  ): void {
-    const ctx = this.ctx;
-    const cx = (leftRightEdge + rightLeftEdge) / 2;
-
-    for (const ef of snapshot.effects) {
-      const age = snapshot.timeMs - ef.timeMs;
-      if (age < 0 || age > 950) continue;
-      const prog = age / 950;
-      const alpha = Math.max(0, 1 - prog);
-
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      if (ef.type === 'attack_canceled') {
-        ctx.strokeStyle = C.volt;
-        ctx.lineWidth = 2.5;
-        drawDiamond(ctx, cx, midY, 16 + prog * 44, false, true);
-        ctx.font = `900 12px ${FONT_MONO}`;
-        ctx.textAlign = 'center';
-        ctx.fillStyle = C.volt;
-        ctx.fillText(
-          t(locale, 'hud_shield_cancel', { amount: ef.amount }),
-          cx,
-          midY - 22 - prog * 18,
-        );
-      } else if (ef.type === 'attack_sent') {
-        const fromLeft = ef.playerIndex === 0;
-        const x0 = fromLeft ? leftRightEdge : rightLeftEdge;
-        const x1 = fromLeft ? rightLeftEdge : leftRightEdge;
-        const curX = x0 + (x1 - x0) * Math.min(1, prog * 1.45);
-        const col = fromLeft ? C.blue1P : C.red2P;
-        ctx.strokeStyle = col;
-        ctx.lineWidth = ef.tier === 'overdrive' ? 5 : ef.tier === 'assault' ? 3.5 : 2.5;
-        ctx.beginPath();
-        ctx.moveTo(x0, midY);
-        ctx.lineTo(curX, midY);
-        ctx.stroke();
-        ctx.fillStyle = '#ffffff';
-        drawDiamond(ctx, curX, midY, 6, true, false);
-      }
-      ctx.restore();
-    }
-  }
-
   // ===========================================================================
   // SELECTABLE FALLBACK: V0 CLASSIC SINGLE-FOCUS ARENA (UPGRADED WITH F1 + N1)
   // ===========================================================================
@@ -567,7 +597,15 @@ export class BattleRenderer {
     const chamfer = resolveChamferMetrics(tuning.chamferPreset);
 
     const topH = MASTER_THEME_TOKENS.arenaV3.topBarH;
+    const shakeIntensity = tuning.screenShakeIntensity;
+    const shake = this.combatImpact.getScreenShake(snapshot.effects, snapshot.timeMs, shakeIntensity);
+    ctx.save();
+    ctx.translate(shake.x * 0.45, shake.y * 0.45);
     this.drawV3TopBar(snapshot, w, topH, isLeftYou, opts.interactiveYou ?? true, opts);
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(shake.x, shake.y);
 
     const playTop = topH + 14;
     const playH = Math.max(240, h - playTop - 20);
@@ -716,10 +754,23 @@ export class BattleRenderer {
       });
     }
 
-    this.drawV3CombatEffects(snapshot, highwayX + highwayW, oppAreaX, playTop + playH * 0.48, opts.locale);
+    this.combatImpact.renderProjectilesAndImpacts(
+      ctx,
+      snapshot,
+      {
+        leftAttachX: highwayX + highwayW,
+        rightAttachX: oppAreaX,
+        towerCenterX: (highwayX + highwayW + oppAreaX) / 2,
+        midY: playTop + playH * 0.48,
+        leftInY: playTop + 34,
+        rightInY: playTop + 34,
+      },
+      opts.locale,
+    );
     if (snapshot.timeMs < 0) {
       this.drawCountdownOverlay(snapshot, highwayX, playTop, highwayW, playH, opts, youCol);
     }
+    ctx.restore();
   }
 
   // ===========================================================================

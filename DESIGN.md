@@ -159,7 +159,7 @@ Transitions are taut, mechanical, and responsive (`140ms`–`240ms`, ease-out de
 
 - **L3 Blade Expansion**: Hovering or focusing an active Main Menu or Single Player blade smoothly expands `flex-grow` from `1` to `1.68` and shifts its perimeter frame to Volt `#D4FF33`.
 - **Tactical Button Lift**: Active `F1` buttons translate `-1.5px` on hover and depress `+0.5px` on active click.
-- **Battle Canvas Feedback**: Hit bursts emit expanding diamond shockwaves and prism micro-sparks; attacks fire 1P Blue (Left->Right) or 2P Red (Right->Left) laser beams across the Central Clash Tower; canceling incoming garbage flashes a central Volt diamond pulse.
+- **Battle Canvas Feedback**: Hit bursts emit expanding diamond shockwaves and prism micro-sparks; attacks launch with attacker recoil and staggered arcing prism bolts (`210ms` flight) that slam into the target highway wall with directional knockback, shrapnel shards, synchronized stereo `"KA-LA!"` impact audio, and a tunable high-frequency stage micro-shake (`screenShakeIntensity`: `0%–150%`); canceling incoming garbage flashes a central Volt diamond parry.
 
 ```yaml
 motion:

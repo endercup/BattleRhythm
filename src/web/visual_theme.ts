@@ -25,6 +25,8 @@ export interface VisualTuningPrefs {
   chamferPreset: ChamferPreset;
   /** 4K highway interior dark opacity (0.70..0.98, default 0.94) protecting note readability. */
   highwayDimAlpha: number;
+  /** Attack collision board knockback & stage micro-shake intensity in percent (0..150, default 100). */
+  screenShakeIntensity: number;
 }
 
 export interface ChamferMetrics {
@@ -83,6 +85,7 @@ export const DEFAULT_VISUAL_TUNING: VisualTuningPrefs = {
   noteSkin: 'n1_prism',
   chamferPreset: 'standard',
   highwayDimAlpha: 0.94,
+  screenShakeIntensity: 100,
 };
 
 function clamp(v: number, min: number, max: number): number {
@@ -108,6 +111,9 @@ export function sanitizeVisualTuning(
   const dimRaw = typeof raw.highwayDimAlpha === 'number' && Number.isFinite(raw.highwayDimAlpha)
     ? raw.highwayDimAlpha
     : DEFAULT_VISUAL_TUNING.highwayDimAlpha;
+  const shakeRaw = typeof raw.screenShakeIntensity === 'number' && Number.isFinite(raw.screenShakeIntensity)
+    ? raw.screenShakeIntensity
+    : DEFAULT_VISUAL_TUNING.screenShakeIntensity;
 
   return {
     playerSide,
@@ -116,6 +122,7 @@ export function sanitizeVisualTuning(
     noteSkin,
     chamferPreset,
     highwayDimAlpha: Math.round(clamp(dimRaw, 0.70, 0.98) * 100) / 100,
+    screenShakeIntensity: Math.round(clamp(shakeRaw, 0, 150)),
   };
 }
 

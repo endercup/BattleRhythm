@@ -4958,343 +4958,6 @@ var AudioClock = class {
   }
 };
 
-// src/web/audio_synth.ts
-function midiToFreq(midi) {
-  return 440 * Math.pow(2, (midi - 69) / 12);
-}
-function addEnvelopeSample(bufL, bufR, sampleRate, startSec, durSec, fn) {
-  const startIdx = Math.max(0, Math.floor(startSec * sampleRate));
-  const endIdx = Math.min(bufL.length, Math.floor((startSec + durSec) * sampleRate));
-  const total = Math.max(1, endIdx - startIdx);
-  for (let i = startIdx; i < endIdx; i++) {
-    const t2 = (i - startIdx) / sampleRate;
-    const progress = (i - startIdx) / total;
-    const [l, r] = fn(t2, progress);
-    bufL[i] += l;
-    bufR[i] += r;
-  }
-}
-var ProceduralAudioSynth = class {
-  ctx;
-  sfxBuffers;
-  songBufferCache;
-  constructor(ctx) {
-    this.ctx = ctx;
-    this.sfxBuffers = /* @__PURE__ */ new Map();
-    this.songBufferCache = /* @__PURE__ */ new Map();
-    this.initSfx();
-  }
-  initSfx() {
-    const sr = this.ctx.sampleRate;
-    this.sfxBuffers.set("hit_pure", this.makeBuffer(sr, 0.065, (t2, p) => {
-      const atk = Math.exp(-p * 12);
-      const clickEnv = Math.exp(-p * 34);
-      const noise = Math.sin(t2 * 91273.3) * Math.cos(t2 * 47311.7) * 0.45 * clickEnv;
-      const body = Math.sin(2 * Math.PI * (2350 - 1150 * p) * t2) * 0.55 + Math.sin(2 * Math.PI * 360 * t2) * 0.35;
-      const sig = Math.tanh((body * atk + noise) * 1.15);
-      return [
-        sig,
-        sig
-      ];
-    }));
-    this.sfxBuffers.set("hit_perfect", this.makeBuffer(sr, 0.06, (t2, p) => {
-      const atk = Math.exp(-p * 13);
-      const clickEnv = Math.exp(-p * 32);
-      const noise = Math.sin(t2 * 84317.1) * Math.cos(t2 * 39113.9) * 0.38 * clickEnv;
-      const body = Math.sin(2 * Math.PI * (1900 - 950 * p) * t2) * 0.52 + Math.sin(2 * Math.PI * 300 * t2) * 0.32;
-      const sig = Math.tanh((body * atk + noise) * 1.1);
-      return [
-        sig,
-        sig
-      ];
-    }));
-    this.sfxBuffers.set("hit_great", this.makeBuffer(sr, 0.055, (t2, p) => {
-      const atk = Math.exp(-p * 14);
-      const body = Math.sin(2 * Math.PI * (1420 - 680 * p) * t2) * 0.48 + Math.sin(2 * Math.PI * 240 * t2) * 0.28;
-      const sig = Math.tanh(body * atk);
-      return [
-        sig,
-        sig
-      ];
-    }));
-    this.sfxBuffers.set("hit_good", this.makeBuffer(sr, 0.05, (t2, p) => {
-      const atk = Math.exp(-p * 15);
-      const body = Math.sin(2 * Math.PI * (920 - 440 * p) * t2) * 0.42;
-      return [
-        body * atk,
-        body * atk
-      ];
-    }));
-    this.sfxBuffers.set("hit_meh", this.makeBuffer(sr, 0.045, (t2, p) => {
-      const atk = Math.exp(-p * 16);
-      const body = Math.sin(2 * Math.PI * (640 - 260 * p) * t2) * 0.34;
-      return [
-        body * atk,
-        body * atk
-      ];
-    }));
-    this.sfxBuffers.set("metro_accent", this.makeBuffer(sr, 0.055, (t2, p) => {
-      const atk = Math.exp(-p * 16);
-      const sig = (Math.sin(2 * Math.PI * 1320 * t2) * 0.55 + Math.sin(2 * Math.PI * 2640 * t2) * 0.25) * atk;
-      return [
-        sig,
-        sig
-      ];
-    }));
-    this.sfxBuffers.set("metro_beat", this.makeBuffer(sr, 0.045, (t2, p) => {
-      const atk = Math.exp(-p * 18);
-      const sig = (Math.sin(2 * Math.PI * 880 * t2) * 0.48 + Math.sin(2 * Math.PI * 1760 * t2) * 0.2) * atk;
-      return [
-        sig,
-        sig
-      ];
-    }));
-    this.sfxBuffers.set("hit_junk", this.makeBuffer(sr, 0.095, (t2, p) => {
-      const atk = Math.exp(-p * 10);
-      const snap = Math.sin(t2 * 98171.5) * 0.28 * Math.exp(-p * 30);
-      const chime = Math.sin(2 * Math.PI * 1860 * t2) * 0.34 + Math.sin(2 * Math.PI * 2790 * t2) * 0.24 + Math.sin(2 * Math.PI * 3720 * t2) * 0.14;
-      const sig = Math.tanh((chime * atk + snap) * 1.1);
-      return [
-        sig * 0.96,
-        sig * 1.04
-      ];
-    }));
-    this.sfxBuffers.set("hit_hold_ok", this.makeBuffer(sr, 0.075, (t2, p) => {
-      const atk = Math.exp(-p * 12);
-      const sig = (Math.sin(2 * Math.PI * 1568 * t2) * 0.28 + Math.sin(2 * Math.PI * 2349 * t2) * 0.2) * atk;
-      return [
-        sig,
-        sig
-      ];
-    }));
-    this.sfxBuffers.set("hit_hold_break", this.makeBuffer(sr, 0.09, (t2, p) => {
-      const atk = Math.exp(-p * 10);
-      const sig = Math.sin(2 * Math.PI * (190 - 80 * p) * t2) * 0.42 * atk;
-      return [
-        sig,
-        sig
-      ];
-    }));
-    this.sfxBuffers.set("tap", this.sfxBuffers.get("hit_perfect"));
-    this.sfxBuffers.set("junk_hit", this.sfxBuffers.get("hit_junk"));
-    this.sfxBuffers.set("send_skirmish", this.makeBuffer(sr, 0.18, (t2, p) => {
-      const env = Math.sin(Math.PI * p) * (1 - p * 0.5);
-      const freq = 420 + 520 * p;
-      const sig = Math.sin(2 * Math.PI * freq * t2) * 0.35;
-      return [
-        sig * env,
-        sig * env
-      ];
-    }));
-    this.sfxBuffers.set("send_assault", this.makeBuffer(sr, 0.24, (t2, p) => {
-      const env = Math.sin(Math.PI * p) * (1 - p * 0.35);
-      const freq = 340 + 780 * p;
-      const sig = (Math.sin(2 * Math.PI * freq * t2) + 0.5 * Math.sin(4 * Math.PI * freq * t2)) * 0.28;
-      return [
-        sig * env,
-        sig * env
-      ];
-    }));
-    this.sfxBuffers.set("send_overdrive", this.makeBuffer(sr, 0.32, (t2, p) => {
-      const env = Math.sin(Math.PI * p);
-      const f1 = 220 + 980 * p;
-      const f2 = 330 + 1200 * p;
-      const sig = (Math.sin(2 * Math.PI * f1 * t2) + Math.sin(2 * Math.PI * f2 * t2)) * 0.25;
-      return [
-        sig * env,
-        sig * env
-      ];
-    }));
-    this.sfxBuffers.set("cancel", this.makeBuffer(sr, 0.22, (t2, p) => {
-      const env = Math.exp(-p * 7);
-      const sig = (Math.sin(2 * Math.PI * 880 * t2) + Math.sin(2 * Math.PI * 1320 * t2)) * 0.26;
-      return [
-        sig * env,
-        sig * env
-      ];
-    }));
-    this.sfxBuffers.set("junk_lock", this.makeBuffer(sr, 0.2, (t2, p) => {
-      const env = Math.exp(-p * 6);
-      const freq = p < 0.5 ? 620 : 460;
-      const sig = Math.sin(2 * Math.PI * freq * t2) * 0.26;
-      return [
-        sig * env,
-        sig * env
-      ];
-    }));
-  }
-  makeBuffer(sampleRate, durSec, fn) {
-    const len = Math.max(1, Math.floor(durSec * sampleRate));
-    const buf = this.ctx.createBuffer(2, len, sampleRate);
-    const l = buf.getChannelData(0);
-    const r = buf.getChannelData(1);
-    for (let i = 0; i < len; i++) {
-      const [lv, rv] = fn(i / sampleRate, i / len);
-      l[i] = lv;
-      r[i] = rv;
-    }
-    return buf;
-  }
-  playSfx(name, gainValue = 0.45, delayMs = 0) {
-    const buf = this.sfxBuffers.get(name);
-    if (!buf) return;
-    const src = this.ctx.createBufferSource();
-    src.buffer = buf;
-    const gain = this.ctx.createGain();
-    gain.gain.value = gainValue;
-    src.connect(gain);
-    gain.connect(this.ctx.destination);
-    const delaySec = Math.max(0, delayMs) / 1e3;
-    src.start(delaySec > 0 ? this.ctx.currentTime + delaySec : 0);
-  }
-  playMetronomeAt(isAccent, ctxTimeSec, gainValue = 0.55) {
-    const buf = this.sfxBuffers.get(isAccent ? "metro_accent" : "metro_beat");
-    if (!buf) return;
-    const src = this.ctx.createBufferSource();
-    src.buffer = buf;
-    const gain = this.ctx.createGain();
-    gain.gain.value = gainValue;
-    src.connect(gain);
-    gain.connect(this.ctx.destination);
-    src.start(Math.max(this.ctx.currentTime, ctxTimeSec));
-  }
-  playAttackSent(tier, gainValue = 0.48) {
-    this.playSfx(`send_${tier}`, gainValue);
-  }
-  playCalibrationHit(tier, gainValue = 0.62, delayMs = 0) {
-    if (tier === "miss") return;
-    const key = tier === "purePerfect" ? "hit_pure" : tier === "perfect" ? "hit_perfect" : tier === "great" ? "hit_great" : tier === "good" ? "hit_good" : "hit_meh";
-    this.playSfx(key, gainValue, delayMs);
-  }
-  playHitSound(popup, gainValue = 0.62, delayMs = 0) {
-    if (popup.holdEvent === "hold_complete") {
-      this.playSfx("hit_hold_ok", gainValue * 0.72, delayMs);
-      return;
-    }
-    if (popup.holdEvent === "hold_break") {
-      this.playSfx("hit_hold_break", gainValue * 0.75, delayMs);
-      return;
-    }
-    if (popup.judgement === "miss") return;
-    if (popup.source === "junk") {
-      this.playSfx("hit_junk", gainValue, delayMs);
-      return;
-    }
-    this.playCalibrationHit(popup.judgement, gainValue, delayMs);
-  }
-  synthesizeSong(song) {
-    const cacheKey = song.groupId ?? song.id;
-    const cached = this.songBufferCache.get(cacheKey);
-    if (cached) return cached;
-    const sr = this.ctx.sampleRate;
-    const totalSamples = Math.ceil((song.durationMs + 500) / 1e3 * sr);
-    const buf = this.ctx.createBuffer(2, totalSamples, sr);
-    const bufL = buf.getChannelData(0);
-    const bufR = buf.getChannelData(1);
-    for (const ev of song.padEvents) {
-      const freq = midiToFreq(ev.midi);
-      const startSec = ev.timeMs / 1e3;
-      const durSec = ev.durationMs / 1e3;
-      const vel = ev.velocity * 0.16;
-      addEnvelopeSample(bufL, bufR, sr, startSec, durSec, (t2, p) => {
-        const atk = Math.min(1, p * 8);
-        const rel = Math.min(1, (1 - p) * 6);
-        const env = atk * rel * vel;
-        const l = Math.sin(2 * Math.PI * freq * 0.997 * t2) + 0.35 * Math.sin(4 * Math.PI * freq * t2);
-        const r = Math.sin(2 * Math.PI * freq * 1.003 * t2) + 0.35 * Math.sin(4 * Math.PI * freq * t2);
-        return [
-          l * env,
-          r * env
-        ];
-      });
-    }
-    for (const ev of song.bassEvents) {
-      const freq = midiToFreq(ev.midi);
-      const startSec = ev.timeMs / 1e3;
-      const durSec = ev.durationMs / 1e3;
-      const vel = ev.velocity * 0.28;
-      addEnvelopeSample(bufL, bufR, sr, startSec, durSec, (t2, p) => {
-        const env = Math.min(1, p * 25) * Math.exp(-p * 3.2) * vel;
-        const phase = t2 * freq % 1;
-        const saw = (phase * 2 - 1) * 0.35;
-        const sub = Math.sin(2 * Math.PI * freq * t2) * 0.75;
-        const s = (saw + sub) * env;
-        return [
-          s,
-          s
-        ];
-      });
-    }
-    for (const ev of song.leadEvents) {
-      const freq = midiToFreq(ev.midi);
-      const startSec = ev.timeMs / 1e3;
-      const durSec = ev.durationMs / 1e3;
-      const vel = ev.velocity * 0.24;
-      addEnvelopeSample(bufL, bufR, sr, startSec, durSec, (t2, p) => {
-        const env = Math.min(1, p * 35) * Math.exp(-p * 3.8) * vel;
-        const p1 = t2 * freq % 1 * 2 - 1;
-        const p2 = t2 * freq * 1.005 % 1 * 2 - 1;
-        const sq = Math.sin(2 * Math.PI * freq * t2) > 0 ? 0.3 : -0.3;
-        const l = (p1 * 0.5 + sq * 0.35 + Math.sin(2 * Math.PI * freq * t2) * 0.4) * env;
-        const r = (p2 * 0.5 + sq * 0.35 + Math.sin(2 * Math.PI * freq * t2) * 0.4) * env;
-        return [
-          l,
-          r
-        ];
-      });
-    }
-    for (const d of song.drumEvents) {
-      const startSec = d.timeMs / 1e3;
-      if (d.type === "kick") {
-        addEnvelopeSample(bufL, bufR, sr, startSec, 0.16, (t2, p) => {
-          const freq = 48 + 115 * Math.exp(-p * 18);
-          const env = Math.exp(-p * 9) * d.velocity * 0.48;
-          const s = Math.sin(2 * Math.PI * freq * t2) * env;
-          return [
-            s,
-            s
-          ];
-        });
-      } else if (d.type === "snare") {
-        addEnvelopeSample(bufL, bufR, sr, startSec, 0.14, (t2, p) => {
-          const env = Math.exp(-p * 11) * d.velocity * 0.28;
-          const body = Math.sin(2 * Math.PI * (190 - 40 * p) * t2) * 0.55;
-          const noise = Math.sin(t2 * 98713.17) * Math.cos(t2 * 43117.31) * 0.75;
-          const s = (body + noise) * env;
-          return [
-            s * 0.96,
-            s * 1.04
-          ];
-        });
-      } else if (d.type === "hat") {
-        addEnvelopeSample(bufL, bufR, sr, startSec, 0.045, (t2, p) => {
-          const env = Math.exp(-p * 16) * d.velocity * 0.14;
-          const noise = Math.sin(t2 * 141317.9) * Math.cos(t2 * 79111.7);
-          return [
-            noise * env * 0.9,
-            noise * env * 1.1
-          ];
-        });
-      } else {
-        addEnvelopeSample(bufL, bufR, sr, startSec, 0.65, (t2, p) => {
-          const env = Math.exp(-p * 4.5) * d.velocity * 0.22;
-          const noise = Math.sin(t2 * 123457.1) * Math.cos(t2 * 67311.9);
-          return [
-            noise * env * 1.05,
-            noise * env * 0.95
-          ];
-        });
-      }
-    }
-    for (let i = 0; i < totalSamples; i++) {
-      bufL[i] = Math.tanh(bufL[i] * 0.95);
-      bufR[i] = Math.tanh(bufR[i] * 0.95);
-    }
-    this.songBufferCache.set(cacheKey, buf);
-    return buf;
-  }
-};
-
 // src/web/visual_theme.ts
 var MASTER_THEME_TOKENS = {
   fontUi: '"Avenir Next", "SF Pro Display", "Segoe UI", system-ui, -apple-system, sans-serif',
@@ -5343,7 +5006,8 @@ var DEFAULT_VISUAL_TUNING = {
   battleLayout: "v3_clash",
   noteSkin: "n1_prism",
   chamferPreset: "standard",
-  highwayDimAlpha: 0.94
+  highwayDimAlpha: 0.94,
+  screenShakeIntensity: 100
 };
 function clamp7(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -5360,13 +5024,15 @@ function sanitizeVisualTuning(raw) {
   const chamferPreset = raw.chamferPreset === "soft" || raw.chamferPreset === "sharp_rect" ? raw.chamferPreset : "standard";
   const gradRaw = typeof raw.factionGradIntensity === "number" && Number.isFinite(raw.factionGradIntensity) ? raw.factionGradIntensity : DEFAULT_VISUAL_TUNING.factionGradIntensity;
   const dimRaw = typeof raw.highwayDimAlpha === "number" && Number.isFinite(raw.highwayDimAlpha) ? raw.highwayDimAlpha : DEFAULT_VISUAL_TUNING.highwayDimAlpha;
+  const shakeRaw = typeof raw.screenShakeIntensity === "number" && Number.isFinite(raw.screenShakeIntensity) ? raw.screenShakeIntensity : DEFAULT_VISUAL_TUNING.screenShakeIntensity;
   return {
     playerSide,
     factionGradIntensity: Math.round(clamp7(gradRaw, 0, 150)),
     battleLayout,
     noteSkin,
     chamferPreset,
-    highwayDimAlpha: Math.round(clamp7(dimRaw, 0.7, 0.98) * 100) / 100
+    highwayDimAlpha: Math.round(clamp7(dimRaw, 0.7, 0.98) * 100) / 100,
+    screenShakeIntensity: Math.round(clamp7(shakeRaw, 0, 150))
   };
 }
 function resolveChamferMetrics(preset) {
@@ -5980,6 +5646,8 @@ var EN = {
   st_cat_system: "System & Advanced",
   st_grad_intensity: "Red / Blue Edge Gradient Intensity",
   st_grad_desc: "Tune the Left-Blue (1P) and Right-Red (2P) ambient edge wash (0%\u2013150%).",
+  st_shake_intensity: "Attack Impact & Screen Shake",
+  st_shake_desc: "Tune Tetris-style collision knockback and stage micro-vibration (0%\u2013150%).",
   st_battle_layout: "Battle Arena Layout",
   st_battle_layout_desc: "Switch between the finalized V3 Central Clash Tower and classic single-focus V0 layout.",
   st_layout_v3: "V3 Central Clash Tower (Master Default)",
@@ -6252,6 +5920,8 @@ var ZH_TW = {
   st_cat_system: "\u7CFB\u7D71\u8207\u9032\u968E",
   st_grad_intensity: "\u5DE6\u53F3\u7D05\u85CD\u908A\u7DE3\u6F38\u5C64\u5F37\u5EA6",
   st_grad_desc: "\u5373\u6642\u5FAE\u8ABF\u5DE6\u5074 1P \u85CD\u6F38\u5C64\u8207\u53F3\u5074 2P \u7D05\u6F38\u5C64\u6FC3\u5EA6\uFF080%\u2013150%\uFF09\u3002",
+  st_shake_intensity: "\u653B\u64CA\u649E\u64CA\u611F\u8207\u756B\u9762\u5FAE\u9707\u5F37\u5EA6",
+  st_shake_desc: "\u5FAE\u8ABF\u653B\u64CA\u98DB\u904E\u53BB\u649E\u64CA\u5C0D\u624B\u8ECC\u9053\u6642\u7684\u9813\u632B\u63A8\u529B\u8207\u756B\u9762\u9707\u52D5\uFF080%\u2013150%\uFF09\u3002",
   st_battle_layout: "\u5C0D\u6230\u821E\u53F0\u7A7A\u9593\u4F48\u5C40",
   st_battle_layout_desc: "\u53EF\u5728\u4E3B\u8DEF\u7DDA V3 \u96FB\u7AF6\u4E2D\u592E\u5C0D\u649E\u5854\u8207\u7D93\u5178 V0 \u55AE\u5074\u4F48\u5C40\u9593\u81EA\u7531\u5207\u63DB\u3002",
   st_layout_v3: "V3 \u96FB\u7AF6\u4E2D\u592E\u5C0D\u649E\u5854\uFF08\u4E3B\u8DEF\u7DDA\u9810\u8A2D\uFF09",
@@ -6523,6 +6193,8 @@ var ZH_CN = {
   st_cat_system: "\u7CFB\u7EDF\u4E0E\u8FDB\u9636",
   st_grad_intensity: "\u5DE6\u53F3\u7EA2\u84DD\u8FB9\u7F18\u6E10\u53D8\u5F3A\u5EA6",
   st_grad_desc: "\u5B9E\u65F6\u5FAE\u8C03\u5DE6\u4FA7 1P \u84DD\u6E10\u53D8\u4E0E\u53F3\u4FA7 2P \u7EA2\u6E10\u53D8\u6D53\u5EA6\uFF080%\u2013150%\uFF09\u3002",
+  st_shake_intensity: "\u653B\u51FB\u649E\u51FB\u611F\u4E0E\u753B\u9762\u5FAE\u9707\u5F3A\u5EA6",
+  st_shake_desc: "\u5FAE\u8C03\u653B\u51FB\u98DE\u8FC7\u53BB\u649E\u51FB\u5BF9\u624B\u8F68\u9053\u65F6\u7684\u987F\u632B\u63A8\u529B\u4E0E\u753B\u9762\u9707\u52A8\uFF080%\u2013150%\uFF09\u3002",
   st_battle_layout: "\u5BF9\u6218\u821E\u53F0\u7A7A\u95F4\u5E03\u5C40",
   st_battle_layout_desc: "\u53EF\u5728\u4E3B\u8DEF\u7EBF V3 \u7535\u7ADE\u4E2D\u592E\u5BF9\u649E\u5854\u4E0E\u7ECF\u5178 V0 \u5355\u4FA7\u5E03\u5C40\u95F4\u81EA\u7531\u5207\u6362\u3002",
   st_layout_v3: "V3 \u7535\u7ADE\u4E2D\u592E\u5BF9\u649E\u5854\uFF08\u4E3B\u8DEF\u7EBF\u9ED8\u8BA4\uFF09",
@@ -6606,6 +6278,739 @@ function applyDomTranslations(locale) {
   });
 }
 
+// src/web/combat_impact.ts
+var ATTACK_FLIGHT_MS = 210;
+var C2 = MASTER_THEME_TOKENS.colors;
+var FONT_MONO = MASTER_THEME_TOKENS.fontMono;
+var TIER_SPECS = {
+  skirmish: {
+    bolts: 2,
+    staggerMs: 18,
+    rivalKnockPx: 8.5,
+    youKnockPx: 4,
+    recoilPx: 3,
+    shakePx: 2.2,
+    shakeDurMs: 135,
+    shards: 10
+  },
+  assault: {
+    bolts: 4,
+    staggerMs: 16,
+    rivalKnockPx: 11.5,
+    youKnockPx: 5.5,
+    recoilPx: 4.2,
+    shakePx: 4,
+    shakeDurMs: 175,
+    shards: 16
+  },
+  overdrive: {
+    bolts: 6,
+    staggerMs: 15,
+    rivalKnockPx: 15,
+    youKnockPx: 7,
+    recoilPx: 5.5,
+    shakePx: 6.2,
+    shakeDurMs: 225,
+    shards: 22
+  }
+};
+function tierSpec(tier) {
+  return TIER_SPECS[tier ?? "skirmish"];
+}
+function clamp8(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+function detRand(seedA, seedB) {
+  let h = Math.imul(seedA ^ 2654435769, 2246822507) + Math.imul(seedB + 1, 3266489909) >>> 0;
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+var CombatImpactManager = class {
+  reset() {
+  }
+  getPlayerKinematics(playerIndex, effects, timeMs, isYou, intensityPct) {
+    const scale = clamp8(intensityPct, 0, 150) / 100;
+    if (scale <= 0) {
+      return {
+        offsetX: 0,
+        offsetY: 0,
+        wallFlashAlpha: 0,
+        hitFromSide: null,
+        inBadgeScale: 1
+      };
+    }
+    let offsetX = 0;
+    let offsetY = 0;
+    let wallFlashAlpha = 0;
+    let hitFromSide = null;
+    let inBadgeScale = 1;
+    for (const ef of effects) {
+      if (ef.type === "attack_sent") {
+        const spec = tierSpec(ef.tier);
+        const age = timeMs - ef.timeMs;
+        if (age < 0) continue;
+        if (ef.playerIndex === playerIndex && age <= 120) {
+          const p = age / 120;
+          const recoilDir = playerIndex === 0 ? -1 : 1;
+          const env = Math.sin(p * Math.PI) * Math.exp(-p * 2.8);
+          offsetX += recoilDir * spec.recoilPx * env * scale;
+        }
+        if (ef.playerIndex !== playerIndex) {
+          const hitAge = age - ATTACK_FLIGHT_MS;
+          if (hitAge >= 0 && hitAge <= 220) {
+            const p = hitAge / 220;
+            const blowDir = ef.playerIndex === 0 ? 1 : -1;
+            const maxKnock = isYou ? spec.youKnockPx : spec.rivalKnockPx;
+            const spring = Math.cos(p * Math.PI * 2.6) * Math.exp(-p * 5);
+            offsetX += blowDir * maxKnock * spring * scale;
+            const flash = Math.max(0, 1 - hitAge / 170);
+            if (flash > wallFlashAlpha) {
+              wallFlashAlpha = flash;
+              hitFromSide = ef.playerIndex === 0 ? "left" : "right";
+            }
+            const pop = hitAge < 150 ? 1 + 0.28 * Math.exp(-hitAge / 55) * scale : 1;
+            if (pop > inBadgeScale) inBadgeScale = pop;
+          }
+        }
+      } else if (ef.type === "junk_spawned" && ef.playerIndex === playerIndex) {
+        const age = timeMs - ef.timeMs;
+        if (age >= 0 && age <= 135) {
+          const p = age / 135;
+          const thud = Math.cos(p * Math.PI * 2.2) * Math.exp(-p * 5.4);
+          offsetY += (isYou ? 3.8 : 5.2) * thud * scale;
+        }
+      }
+    }
+    const capX = (isYou ? 7.5 : 16) * scale;
+    const capY = 6 * scale;
+    return {
+      offsetX: clamp8(offsetX, -capX, capX),
+      offsetY: clamp8(offsetY, -capY, capY),
+      wallFlashAlpha: clamp8(wallFlashAlpha, 0, 1),
+      hitFromSide,
+      inBadgeScale: clamp8(inBadgeScale, 1, 1.32)
+    };
+  }
+  getScreenShake(effects, timeMs, intensityPct) {
+    const scale = clamp8(intensityPct, 0, 150) / 100;
+    if (scale <= 0) return {
+      x: 0,
+      y: 0,
+      clashFlash: 0
+    };
+    let sx = 0;
+    let sy = 0;
+    let clashFlash = 0;
+    for (const ef of effects) {
+      if (ef.type === "attack_sent") {
+        const spec = tierSpec(ef.tier);
+        const hitAge = timeMs - (ef.timeMs + ATTACK_FLIGHT_MS);
+        if (hitAge >= 0 && hitAge <= spec.shakeDurMs) {
+          const p = hitAge / spec.shakeDurMs;
+          const decay = Math.exp(-p * 4.6);
+          const dir = ef.playerIndex === 0 ? 1 : -1;
+          const tSec = hitAge / 1e3;
+          sx += dir * spec.shakePx * decay * Math.cos(2 * Math.PI * 43 * tSec) * scale;
+          sy += spec.shakePx * 0.52 * decay * Math.sin(2 * Math.PI * 37 * tSec + ef.id) * scale;
+          const cf = Math.max(0, 1 - hitAge / 120) * (ef.tier === "overdrive" ? 1 : 0.55);
+          if (cf > clashFlash) clashFlash = cf;
+        }
+      } else if (ef.type === "attack_canceled") {
+        const age = timeMs - (ef.timeMs + 45);
+        if (age >= 0 && age <= 140) {
+          const p = age / 140;
+          const decay = Math.exp(-p * 5);
+          const tSec = age / 1e3;
+          sx += 2.6 * decay * Math.sin(2 * Math.PI * 48 * tSec) * scale;
+          sy += 1.1 * decay * Math.cos(2 * Math.PI * 39 * tSec) * scale;
+          const cf = Math.max(0, 1 - age / 130) * 0.85;
+          if (cf > clashFlash) clashFlash = cf;
+        }
+      } else if (ef.type === "junk_spawned") {
+        const age = timeMs - ef.timeMs;
+        if (age >= 0 && age <= 120) {
+          const p = age / 120;
+          const decay = Math.exp(-p * 5.2);
+          const tSec = age / 1e3;
+          sy += 2.2 * decay * Math.cos(2 * Math.PI * 41 * tSec) * scale;
+        }
+      }
+    }
+    const maxShake = 7.5 * scale;
+    return {
+      x: clamp8(sx, -maxShake, maxShake),
+      y: clamp8(sy, -maxShake * 0.8, maxShake * 0.8),
+      clashFlash: clamp8(clashFlash, 0, 1)
+    };
+  }
+  renderProjectilesAndImpacts(ctx, snapshot, geom, locale) {
+    const timeMs = snapshot.timeMs;
+    for (const ef of snapshot.effects) {
+      const age = timeMs - ef.timeMs;
+      if (age < 0 || age > 1050) continue;
+      if (ef.type === "attack_canceled") {
+        this.drawCancelClash(ctx, ef, age, geom, locale);
+      } else if (ef.type === "attack_sent") {
+        this.drawAttackVolleyAndImpact(ctx, ef, age, geom);
+      }
+    }
+  }
+  drawCancelClash(ctx, ef, age, geom, locale) {
+    if (age > 780) return;
+    const p = age / 780;
+    const inv = 1 - p;
+    const cx = geom.towerCenterX;
+    const cy = geom.midY;
+    ctx.save();
+    ctx.globalAlpha = inv;
+    ctx.strokeStyle = C2.volt;
+    ctx.lineWidth = 2.8 * inv + 0.8;
+    drawDiamond(ctx, cx, cy, 14 + p * 54, false, true);
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.6 * inv;
+    drawDiamond(ctx, cx, cy, 8 + p * 34, false, true);
+    if (age < 260) {
+      const sp = age / 260;
+      ctx.strokeStyle = C2.volt;
+      ctx.lineWidth = 2 * (1 - sp);
+      for (let i = 0; i < 8; i++) {
+        const ang = i / 8 * Math.PI * 2 + 0.3;
+        const r0 = 10 + sp * 18;
+        const r1 = 22 + sp * 46;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0);
+        ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+        ctx.stroke();
+      }
+    }
+    ctx.font = `900 12px ${FONT_MONO}`;
+    ctx.textAlign = "center";
+    ctx.fillStyle = C2.volt;
+    ctx.fillText(t(locale, "hud_shield_cancel", {
+      amount: ef.amount
+    }), cx, cy - 22 - p * 22);
+    ctx.restore();
+  }
+  drawAttackVolleyAndImpact(ctx, ef, age, geom) {
+    const spec = tierSpec(ef.tier);
+    const fromLeft = ef.playerIndex === 0;
+    const x0 = fromLeft ? geom.leftAttachX : geom.rightAttachX;
+    const x1 = fromLeft ? geom.rightAttachX : geom.leftAttachX;
+    const targetInY = fromLeft ? geom.rightInY : geom.leftInY;
+    const mainCol = fromLeft ? C2.blue1P : C2.red2P;
+    const accentCol = ef.tier === "overdrive" ? C2.volt : "#ffffff";
+    ctx.save();
+    if (age <= 120) {
+      const mp = age / 120;
+      ctx.globalAlpha = 1 - mp;
+      ctx.fillStyle = mainCol;
+      drawDiamond(ctx, x0, geom.midY, 10 + mp * 18, false, true);
+      ctx.fillStyle = "#ffffff";
+      drawDiamond(ctx, x0, geom.midY, 6 * (1 - mp), true, false);
+    }
+    for (let b = 0; b < spec.bolts; b++) {
+      const bDelay = b * spec.staggerMs;
+      const bAge = age - bDelay;
+      if (bAge < 0 || bAge > ATTACK_FLIGHT_MS) continue;
+      const u = clamp8(bAge / ATTACK_FLIGHT_MS, 0, 1);
+      const prog = Math.pow(u, 1.85);
+      const spread = spec.bolts > 1 ? (b / (spec.bolts - 1) - 0.5) * 2 : 0;
+      const yStart = geom.midY + spread * 46;
+      const yEnd = b === 0 ? targetInY * 0.4 + geom.midY * 0.6 : geom.midY + spread * 54;
+      const arcLift = (b % 2 === 0 ? -1 : 1) * (44 + Math.abs(spread) * 48);
+      const ctrlX = geom.towerCenterX;
+      const ctrlY = (yStart + yEnd) / 2 + arcLift;
+      const evalPos = (tVal) => {
+        const inv = 1 - tVal;
+        return [
+          inv * inv * x0 + 2 * inv * tVal * ctrlX + tVal * tVal * x1,
+          inv * inv * yStart + 2 * inv * tVal * ctrlY + tVal * tVal * yEnd
+        ];
+      };
+      const tailLen = 0.28;
+      const steps = 6;
+      for (let s = 0; s < steps; s++) {
+        const tA = Math.max(0, prog - tailLen * (1 - s / steps));
+        const tB = Math.max(0, prog - tailLen * (1 - (s + 1) / steps));
+        const [ax, ay] = evalPos(tA);
+        const [bx, by] = evalPos(tB);
+        ctx.globalAlpha = (s + 1) / steps * 0.85;
+        ctx.strokeStyle = s >= steps - 2 ? accentCol : mainCol;
+        ctx.lineWidth = (ef.tier === "overdrive" ? 6.5 : ef.tier === "assault" ? 5 : 3.8) * ((s + 1) / steps);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+      }
+      const [hx, hy] = evalPos(prog);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = mainCol;
+      drawDiamond(ctx, hx, hy, ef.tier === "overdrive" ? 9 : 7, true, false);
+      ctx.fillStyle = "#ffffff";
+      drawDiamond(ctx, hx, hy, ef.tier === "overdrive" ? 4.5 : 3.5, true, false);
+    }
+    const hitAge = age - ATTACK_FLIGHT_MS;
+    if (hitAge >= 0 && hitAge <= 460) {
+      const hp = hitAge / 460;
+      const inv = 1 - hp;
+      const impactY = geom.midY;
+      const dir = fromLeft ? 1 : -1;
+      if (hitAge <= 200) {
+        const fp = hitAge / 200;
+        ctx.globalAlpha = (1 - fp) * 0.95;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(x1 - 2.5, impactY - (36 + fp * 56), 5, (36 + fp * 56) * 2);
+        ctx.strokeStyle = accentCol;
+        ctx.lineWidth = 2.6 * (1 - fp);
+        drawDiamond(ctx, x1, impactY, 12 + fp * (ef.tier === "overdrive" ? 46 : 30), false, true);
+      }
+      if (hitAge <= 320) {
+        const sp = hitAge / 320;
+        const tSec = hitAge / 1e3;
+        for (let i = 0; i < spec.shards; i++) {
+          const r1 = detRand(ef.id, i * 3 + 1);
+          const r2 = detRand(ef.id, i * 3 + 2);
+          const r3 = detRand(ef.id, i * 3 + 3);
+          const spreadAng = (r1 - 0.5) * Math.PI * 0.88;
+          const speed = 130 + r2 * (ef.tier === "overdrive" ? 280 : 195);
+          const vx = Math.cos(spreadAng) * speed * (i % 3 === 0 ? dir * 0.55 : -dir * 0.85);
+          const vy = Math.sin(spreadAng) * speed;
+          const sx = x1 + vx * tSec;
+          const sy = impactY + vy * tSec + 220 * tSec * tSec;
+          const sz = (2.4 + r3 * 3.4) * (1 - sp * 0.55);
+          ctx.globalAlpha = (1 - sp) * 0.95;
+          ctx.fillStyle = i % 3 === 0 ? "#ffffff" : i % 2 === 0 ? accentCol : mainCol;
+          drawDiamond(ctx, sx, sy, sz, true, false);
+        }
+      }
+      ctx.globalAlpha = inv;
+      ctx.textAlign = "center";
+      ctx.font = `900 ${ef.tier === "overdrive" ? 16 : 13}px ${FONT_MONO}`;
+      ctx.fillStyle = accentCol;
+      const popX = x1 - dir * 24;
+      const popY = impactY - 18 - hp * 30;
+      ctx.fillText(`+${ef.amount} AP!`, popX, popY);
+    }
+    ctx.restore();
+  }
+};
+
+// src/web/audio_synth.ts
+function midiToFreq(midi) {
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+function addEnvelopeSample(bufL, bufR, sampleRate, startSec, durSec, fn) {
+  const startIdx = Math.max(0, Math.floor(startSec * sampleRate));
+  const endIdx = Math.min(bufL.length, Math.floor((startSec + durSec) * sampleRate));
+  const total = Math.max(1, endIdx - startIdx);
+  for (let i = startIdx; i < endIdx; i++) {
+    const t2 = (i - startIdx) / sampleRate;
+    const progress = (i - startIdx) / total;
+    const [l, r] = fn(t2, progress);
+    bufL[i] += l;
+    bufR[i] += r;
+  }
+}
+var ProceduralAudioSynth = class {
+  ctx;
+  sfxBuffers;
+  songBufferCache;
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.sfxBuffers = /* @__PURE__ */ new Map();
+    this.songBufferCache = /* @__PURE__ */ new Map();
+    this.initSfx();
+  }
+  initSfx() {
+    const sr = this.ctx.sampleRate;
+    this.sfxBuffers.set("hit_pure", this.makeBuffer(sr, 0.065, (t2, p) => {
+      const atk = Math.exp(-p * 12);
+      const clickEnv = Math.exp(-p * 34);
+      const noise = Math.sin(t2 * 91273.3) * Math.cos(t2 * 47311.7) * 0.45 * clickEnv;
+      const body = Math.sin(2 * Math.PI * (2350 - 1150 * p) * t2) * 0.55 + Math.sin(2 * Math.PI * 360 * t2) * 0.35;
+      const sig = Math.tanh((body * atk + noise) * 1.15);
+      return [
+        sig,
+        sig
+      ];
+    }));
+    this.sfxBuffers.set("hit_perfect", this.makeBuffer(sr, 0.06, (t2, p) => {
+      const atk = Math.exp(-p * 13);
+      const clickEnv = Math.exp(-p * 32);
+      const noise = Math.sin(t2 * 84317.1) * Math.cos(t2 * 39113.9) * 0.38 * clickEnv;
+      const body = Math.sin(2 * Math.PI * (1900 - 950 * p) * t2) * 0.52 + Math.sin(2 * Math.PI * 300 * t2) * 0.32;
+      const sig = Math.tanh((body * atk + noise) * 1.1);
+      return [
+        sig,
+        sig
+      ];
+    }));
+    this.sfxBuffers.set("hit_great", this.makeBuffer(sr, 0.055, (t2, p) => {
+      const atk = Math.exp(-p * 14);
+      const body = Math.sin(2 * Math.PI * (1420 - 680 * p) * t2) * 0.48 + Math.sin(2 * Math.PI * 240 * t2) * 0.28;
+      const sig = Math.tanh(body * atk);
+      return [
+        sig,
+        sig
+      ];
+    }));
+    this.sfxBuffers.set("hit_good", this.makeBuffer(sr, 0.05, (t2, p) => {
+      const atk = Math.exp(-p * 15);
+      const body = Math.sin(2 * Math.PI * (920 - 440 * p) * t2) * 0.42;
+      return [
+        body * atk,
+        body * atk
+      ];
+    }));
+    this.sfxBuffers.set("hit_meh", this.makeBuffer(sr, 0.045, (t2, p) => {
+      const atk = Math.exp(-p * 16);
+      const body = Math.sin(2 * Math.PI * (640 - 260 * p) * t2) * 0.34;
+      return [
+        body * atk,
+        body * atk
+      ];
+    }));
+    this.sfxBuffers.set("metro_accent", this.makeBuffer(sr, 0.055, (t2, p) => {
+      const atk = Math.exp(-p * 16);
+      const sig = (Math.sin(2 * Math.PI * 1320 * t2) * 0.55 + Math.sin(2 * Math.PI * 2640 * t2) * 0.25) * atk;
+      return [
+        sig,
+        sig
+      ];
+    }));
+    this.sfxBuffers.set("metro_beat", this.makeBuffer(sr, 0.045, (t2, p) => {
+      const atk = Math.exp(-p * 18);
+      const sig = (Math.sin(2 * Math.PI * 880 * t2) * 0.48 + Math.sin(2 * Math.PI * 1760 * t2) * 0.2) * atk;
+      return [
+        sig,
+        sig
+      ];
+    }));
+    this.sfxBuffers.set("hit_junk", this.makeBuffer(sr, 0.1, (t2, p) => {
+      const atk = Math.exp(-p * 10);
+      const snap = Math.sin(t2 * 98171.5) * Math.cos(t2 * 51349.2) * 0.48 * Math.exp(-p * 34);
+      const chime = Math.sin(2 * Math.PI * 1920 * t2) * 0.36 + Math.sin(2 * Math.PI * 2880 * t2) * 0.25 + Math.sin(2 * Math.PI * 3840 * t2) * 0.14;
+      const sig = Math.tanh((chime * atk + snap) * 1.2);
+      return [
+        sig * 0.96,
+        sig * 1.04
+      ];
+    }));
+    this.sfxBuffers.set("hit_hold_ok", this.makeBuffer(sr, 0.075, (t2, p) => {
+      const atk = Math.exp(-p * 12);
+      const sig = (Math.sin(2 * Math.PI * 1568 * t2) * 0.28 + Math.sin(2 * Math.PI * 2349 * t2) * 0.2) * atk;
+      return [
+        sig,
+        sig
+      ];
+    }));
+    this.sfxBuffers.set("hit_hold_break", this.makeBuffer(sr, 0.09, (t2, p) => {
+      const atk = Math.exp(-p * 10);
+      const sig = Math.sin(2 * Math.PI * (190 - 80 * p) * t2) * 0.42 * atk;
+      return [
+        sig,
+        sig
+      ];
+    }));
+    this.sfxBuffers.set("tap", this.sfxBuffers.get("hit_perfect"));
+    this.sfxBuffers.set("junk_hit", this.sfxBuffers.get("hit_junk"));
+    this.sfxBuffers.set("send_skirmish", this.makeBuffer(sr, 0.2, (t2, p) => {
+      const latchEnv = Math.exp(-t2 * 145);
+      const latch = (Math.sin(2 * Math.PI * (1450 - 700 * p) * t2) * 0.55 + Math.sin(t2 * 94111.3) * 0.45) * latchEnv;
+      const whooshEnv = Math.min(1, p * 9) * (1 - p * 0.65);
+      const freq = 360 + 680 * p * p;
+      const whip = Math.sin(2 * Math.PI * freq * t2) * 0.32 * whooshEnv;
+      const sig = Math.tanh((latch + whip) * 1.15);
+      return [
+        sig,
+        sig
+      ];
+    }));
+    this.sfxBuffers.set("send_assault", this.makeBuffer(sr, 0.22, (t2, p) => {
+      const latchEnv = Math.exp(-t2 * 130);
+      const latch = (Math.sin(2 * Math.PI * (1620 - 800 * p) * t2) * 0.62 + Math.sin(t2 * 97313.7) * 0.52) * latchEnv;
+      const whooshEnv = Math.min(1, p * 8) * (1 - p * 0.45);
+      const freq = 300 + 960 * p * p;
+      const whip = (Math.sin(2 * Math.PI * freq * t2) + 0.45 * Math.sin(4 * Math.PI * freq * t2)) * 0.3 * whooshEnv;
+      const sig = Math.tanh((latch + whip) * 1.25);
+      return [
+        sig * 0.96,
+        sig * 1.04
+      ];
+    }));
+    this.sfxBuffers.set("send_overdrive", this.makeBuffer(sr, 0.24, (t2, p) => {
+      const latchEnv = Math.exp(-t2 * 115);
+      const latch = (Math.sin(2 * Math.PI * 1850 * t2) * 0.65 + Math.sin(t2 * 101119.3) * 0.58) * latchEnv;
+      const whooshEnv = Math.min(1, p * 7) * (1 - p * 0.35);
+      const f1 = 220 + 1120 * p * p;
+      const f2 = 330 + 1480 * p * p;
+      const whip = (Math.sin(2 * Math.PI * f1 * t2) + 0.65 * Math.sin(2 * Math.PI * f2 * t2)) * 0.28 * whooshEnv;
+      const sig = Math.tanh((latch + whip) * 1.32);
+      return [
+        sig * 0.94,
+        sig * 1.06
+      ];
+    }));
+    const makeKaLaImpact = (durSec, subAmp, clack2Sec, clack3Sec, drive) => this.makeBuffer(sr, durSec, (t2) => {
+      let s = 0;
+      const kaCrack = Math.sin(t2 * 97313.3) * Math.cos(t2 * 53197.1) * 0.72 * Math.exp(-t2 * 165);
+      const kaKnock = Math.sin(2 * Math.PI * (1460 - 920 * Math.min(1, t2 / 0.038)) * t2) * 0.52 * Math.exp(-t2 * 78);
+      const kaSub = Math.sin(2 * Math.PI * (132 - 74 * Math.min(1, t2 / 0.085)) * t2) * subAmp * Math.exp(-t2 * 28);
+      s += kaCrack + kaKnock + kaSub;
+      if (t2 >= clack2Sec) {
+        const lt = t2 - clack2Sec;
+        const laSnap = Math.sin(lt * 104729.7) * Math.cos(lt * 43271.3) * 0.65 * Math.exp(-lt * 175);
+        const laBody = (Math.sin(2 * Math.PI * (2180 - 1100 * Math.min(1, lt / 0.045)) * lt) * 0.5 + Math.sin(2 * Math.PI * 3260 * lt) * 0.26) * Math.exp(-lt * 46);
+        s += laSnap + laBody;
+      }
+      if (clack3Sec !== null && t2 >= clack3Sec) {
+        const ct = t2 - clack3Sec;
+        const cSnap = Math.sin(ct * 88211.1) * 0.45 * Math.exp(-ct * 140);
+        const cRing = (Math.sin(2 * Math.PI * 1760 * ct) * 0.3 + Math.sin(2 * Math.PI * 2640 * ct) * 0.22 + Math.sin(2 * Math.PI * 74 * ct) * 0.48) * Math.exp(-ct * 18);
+        s += cSnap + cRing;
+      }
+      const out = Math.tanh(s * drive);
+      return [
+        out * 0.97,
+        out * 1.03
+      ];
+    });
+    this.sfxBuffers.set("impact_skirmish", makeKaLaImpact(0.17, 0.42, 0.042, null, 1.18));
+    this.sfxBuffers.set("impact_assault", makeKaLaImpact(0.22, 0.58, 0.038, null, 1.3));
+    this.sfxBuffers.set("impact_overdrive", makeKaLaImpact(0.3, 0.72, 0.036, 0.074, 1.42));
+    this.sfxBuffers.set("cancel", this.makeBuffer(sr, 0.24, (t2) => {
+      const parry = (Math.sin(2 * Math.PI * 1960 * t2) * 0.42 + Math.sin(2 * Math.PI * 2940 * t2) * 0.3 + Math.sin(t2 * 91813.3) * 0.35 * Math.exp(-t2 * 140)) * Math.exp(-t2 * 26);
+      const punch = Math.sin(2 * Math.PI * 112 * t2) * 0.36 * Math.exp(-t2 * 32);
+      let snap2 = 0;
+      if (t2 >= 0.034) {
+        const lt = t2 - 0.034;
+        snap2 = Math.sin(2 * Math.PI * (1320 + 440 * Math.min(1, lt / 0.06)) * lt) * 0.38 * Math.exp(-lt * 34);
+      }
+      const sig = Math.tanh((parry + punch + snap2) * 1.22);
+      return [
+        sig,
+        sig
+      ];
+    }));
+    this.sfxBuffers.set("junk_lock", this.makeBuffer(sr, 0.19, (t2) => {
+      const c1 = (Math.sin(2 * Math.PI * (760 - 380 * Math.min(1, t2 / 0.035)) * t2) * 0.52 + Math.sin(t2 * 87113.1) * 0.35 * Math.exp(-t2 * 160)) * Math.exp(-t2 * 58);
+      let c2 = 0;
+      if (t2 >= 0.044) {
+        const lt = t2 - 0.044;
+        c2 = (Math.sin(2 * Math.PI * (540 - 250 * Math.min(1, lt / 0.045)) * lt) * 0.55 + Math.sin(2 * Math.PI * 118 * lt) * 0.38) * Math.exp(-lt * 38);
+      }
+      const sig = Math.tanh((c1 + c2) * 1.18);
+      return [
+        sig,
+        sig
+      ];
+    }));
+  }
+  makeBuffer(sampleRate, durSec, fn) {
+    const len = Math.max(1, Math.floor(durSec * sampleRate));
+    const buf = this.ctx.createBuffer(2, len, sampleRate);
+    const l = buf.getChannelData(0);
+    const r = buf.getChannelData(1);
+    for (let i = 0; i < len; i++) {
+      const [lv, rv] = fn(i / sampleRate, i / len);
+      l[i] = lv;
+      r[i] = rv;
+    }
+    return buf;
+  }
+  playSfx(name, gainValue = 0.45, delayMs = 0) {
+    const buf = this.sfxBuffers.get(name);
+    if (!buf) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const gain = this.ctx.createGain();
+    gain.gain.value = gainValue;
+    src.connect(gain);
+    gain.connect(this.ctx.destination);
+    const delaySec = Math.max(0, delayMs) / 1e3;
+    src.start(delaySec > 0 ? this.ctx.currentTime + delaySec : 0);
+  }
+  playMetronomeAt(isAccent, ctxTimeSec, gainValue = 0.55) {
+    const buf = this.sfxBuffers.get(isAccent ? "metro_accent" : "metro_beat");
+    if (!buf) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const gain = this.ctx.createGain();
+    gain.gain.value = gainValue;
+    src.connect(gain);
+    gain.connect(this.ctx.destination);
+    src.start(Math.max(this.ctx.currentTime, ctxTimeSec));
+  }
+  playPannedSfx(name, gainValue = 0.45, delayMs = 0, pan = 0) {
+    const buf = this.sfxBuffers.get(name);
+    if (!buf) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const gain = this.ctx.createGain();
+    gain.gain.value = gainValue;
+    src.connect(gain);
+    if (pan !== 0 && typeof this.ctx.createStereoPanner === "function") {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      gain.connect(panner);
+      panner.connect(this.ctx.destination);
+    } else {
+      gain.connect(this.ctx.destination);
+    }
+    const delaySec = Math.max(0, delayMs) / 1e3;
+    src.start(delaySec > 0 ? this.ctx.currentTime + delaySec : 0);
+  }
+  playAttackSent(tier, gainValue = 0.48) {
+    this.playSfx(`send_${tier}`, gainValue);
+  }
+  /**
+   * Plays the full 2-stage Tetris-style attack audio sequence:
+   * 1) Immediate mechanical launch click + whip panned toward attacker (0ms)
+   * 2) Sample-accurate "KA-LA!" collision crunch panned toward defender (+210ms)
+   */
+  playAttackImpactSequence(tier, attackerIndex, isYouInvolved = true) {
+    const launchPan = attackerIndex === 0 ? -0.18 : 0.18;
+    const impactPan = attackerIndex === 0 ? 0.24 : -0.24;
+    const launchGain = isYouInvolved ? 0.46 : 0.3;
+    const impactGain = isYouInvolved ? 0.64 : 0.44;
+    this.playPannedSfx(`send_${tier}`, launchGain, 0, launchPan);
+    this.playPannedSfx(`impact_${tier}`, impactGain, ATTACK_FLIGHT_MS, impactPan);
+  }
+  playCalibrationHit(tier, gainValue = 0.62, delayMs = 0) {
+    if (tier === "miss") return;
+    const key = tier === "purePerfect" ? "hit_pure" : tier === "perfect" ? "hit_perfect" : tier === "great" ? "hit_great" : tier === "good" ? "hit_good" : "hit_meh";
+    this.playSfx(key, gainValue, delayMs);
+  }
+  playHitSound(popup, gainValue = 0.62, delayMs = 0) {
+    if (popup.holdEvent === "hold_complete") {
+      this.playSfx("hit_hold_ok", gainValue * 0.72, delayMs);
+      return;
+    }
+    if (popup.holdEvent === "hold_break") {
+      this.playSfx("hit_hold_break", gainValue * 0.75, delayMs);
+      return;
+    }
+    if (popup.judgement === "miss") return;
+    if (popup.source === "junk") {
+      this.playSfx("hit_junk", gainValue, delayMs);
+      return;
+    }
+    this.playCalibrationHit(popup.judgement, gainValue, delayMs);
+  }
+  synthesizeSong(song) {
+    const cacheKey = song.groupId ?? song.id;
+    const cached = this.songBufferCache.get(cacheKey);
+    if (cached) return cached;
+    const sr = this.ctx.sampleRate;
+    const totalSamples = Math.ceil((song.durationMs + 500) / 1e3 * sr);
+    const buf = this.ctx.createBuffer(2, totalSamples, sr);
+    const bufL = buf.getChannelData(0);
+    const bufR = buf.getChannelData(1);
+    for (const ev of song.padEvents) {
+      const freq = midiToFreq(ev.midi);
+      const startSec = ev.timeMs / 1e3;
+      const durSec = ev.durationMs / 1e3;
+      const vel = ev.velocity * 0.16;
+      addEnvelopeSample(bufL, bufR, sr, startSec, durSec, (t2, p) => {
+        const atk = Math.min(1, p * 8);
+        const rel = Math.min(1, (1 - p) * 6);
+        const env = atk * rel * vel;
+        const l = Math.sin(2 * Math.PI * freq * 0.997 * t2) + 0.35 * Math.sin(4 * Math.PI * freq * t2);
+        const r = Math.sin(2 * Math.PI * freq * 1.003 * t2) + 0.35 * Math.sin(4 * Math.PI * freq * t2);
+        return [
+          l * env,
+          r * env
+        ];
+      });
+    }
+    for (const ev of song.bassEvents) {
+      const freq = midiToFreq(ev.midi);
+      const startSec = ev.timeMs / 1e3;
+      const durSec = ev.durationMs / 1e3;
+      const vel = ev.velocity * 0.28;
+      addEnvelopeSample(bufL, bufR, sr, startSec, durSec, (t2, p) => {
+        const env = Math.min(1, p * 25) * Math.exp(-p * 3.2) * vel;
+        const phase = t2 * freq % 1;
+        const saw = (phase * 2 - 1) * 0.35;
+        const sub = Math.sin(2 * Math.PI * freq * t2) * 0.75;
+        const s = (saw + sub) * env;
+        return [
+          s,
+          s
+        ];
+      });
+    }
+    for (const ev of song.leadEvents) {
+      const freq = midiToFreq(ev.midi);
+      const startSec = ev.timeMs / 1e3;
+      const durSec = ev.durationMs / 1e3;
+      const vel = ev.velocity * 0.24;
+      addEnvelopeSample(bufL, bufR, sr, startSec, durSec, (t2, p) => {
+        const env = Math.min(1, p * 35) * Math.exp(-p * 3.8) * vel;
+        const p1 = t2 * freq % 1 * 2 - 1;
+        const p2 = t2 * freq * 1.005 % 1 * 2 - 1;
+        const sq = Math.sin(2 * Math.PI * freq * t2) > 0 ? 0.3 : -0.3;
+        const l = (p1 * 0.5 + sq * 0.35 + Math.sin(2 * Math.PI * freq * t2) * 0.4) * env;
+        const r = (p2 * 0.5 + sq * 0.35 + Math.sin(2 * Math.PI * freq * t2) * 0.4) * env;
+        return [
+          l,
+          r
+        ];
+      });
+    }
+    for (const d of song.drumEvents) {
+      const startSec = d.timeMs / 1e3;
+      if (d.type === "kick") {
+        addEnvelopeSample(bufL, bufR, sr, startSec, 0.16, (t2, p) => {
+          const freq = 48 + 115 * Math.exp(-p * 18);
+          const env = Math.exp(-p * 9) * d.velocity * 0.48;
+          const s = Math.sin(2 * Math.PI * freq * t2) * env;
+          return [
+            s,
+            s
+          ];
+        });
+      } else if (d.type === "snare") {
+        addEnvelopeSample(bufL, bufR, sr, startSec, 0.14, (t2, p) => {
+          const env = Math.exp(-p * 11) * d.velocity * 0.28;
+          const body = Math.sin(2 * Math.PI * (190 - 40 * p) * t2) * 0.55;
+          const noise = Math.sin(t2 * 98713.17) * Math.cos(t2 * 43117.31) * 0.75;
+          const s = (body + noise) * env;
+          return [
+            s * 0.96,
+            s * 1.04
+          ];
+        });
+      } else if (d.type === "hat") {
+        addEnvelopeSample(bufL, bufR, sr, startSec, 0.045, (t2, p) => {
+          const env = Math.exp(-p * 16) * d.velocity * 0.14;
+          const noise = Math.sin(t2 * 141317.9) * Math.cos(t2 * 79111.7);
+          return [
+            noise * env * 0.9,
+            noise * env * 1.1
+          ];
+        });
+      } else {
+        addEnvelopeSample(bufL, bufR, sr, startSec, 0.65, (t2, p) => {
+          const env = Math.exp(-p * 4.5) * d.velocity * 0.22;
+          const noise = Math.sin(t2 * 123457.1) * Math.cos(t2 * 67311.9);
+          return [
+            noise * env * 1.05,
+            noise * env * 0.95
+          ];
+        });
+      }
+    }
+    for (let i = 0; i < totalSamples; i++) {
+      bufL[i] = Math.tanh(bufL[i] * 0.95);
+      bufR[i] = Math.tanh(bufR[i] * 0.95);
+    }
+    this.songBufferCache.set(cacheKey, buf);
+    return buf;
+  }
+};
+
 // src/web/calibration_modal.ts
 var BEAT_MS = 500;
 var OD8_WINDOWS = computeOsuManiaTimingWindows(8);
@@ -6637,7 +7042,7 @@ var TIER_META = {
     color: "#f43f5e"
   }
 };
-function clamp8(v, min, max) {
+function clamp9(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 function formatSignedMs(ms, decimals = 0) {
@@ -6763,11 +7168,11 @@ var CalibrationModal = class {
         const delta = Number(btn.dataset.calibStep || 0);
         const st = this.callbacks.getState();
         if (target === "input") {
-          const next = clamp8(Math.round(st.inputOffsetMs + delta), -300, 300);
+          const next = clamp9(Math.round(st.inputOffsetMs + delta), -300, 300);
           this.callbacks.onChangeInputOffset(next);
           this.syncUI();
         } else if (target === "hitsound" && st.hitsoundEnabled) {
-          const next = clamp8(Math.round(st.hitsoundOffsetMs + delta), 0, 200);
+          const next = clamp9(Math.round(st.hitsoundOffsetMs + delta), 0, 200);
           this.callbacks.onChangeHitsoundOffset(next);
           this.syncUI();
         }
@@ -6795,7 +7200,7 @@ var CalibrationModal = class {
       if (this.samples.length === 0) return;
       const mean = this.getMeanErrorMs();
       const st = this.callbacks.getState();
-      const next = clamp8(Math.round(st.inputOffsetMs + mean), -300, 300);
+      const next = clamp9(Math.round(st.inputOffsetMs + mean), -300, 300);
       this.callbacks.onChangeInputOffset(next);
       this.resetStats();
       this.syncUI();
@@ -6909,7 +7314,7 @@ var CalibrationModal = class {
   }
   eventToTrackTimeMs(eventTimeStamp) {
     if (!this.isRunning) return this.pausedTrackMs;
-    const ageMs = clamp8(performance.now() - eventTimeStamp, 0, 40);
+    const ageMs = clamp9(performance.now() - eventTimeStamp, 0, 40);
     return this.getTrackTimeMs() - ageMs;
   }
   handlePracticeTap(eventTimeStamp) {
@@ -7068,7 +7473,7 @@ var CalibrationModal = class {
     ], calFaction, false, st.upscroll, false, 1);
     this.flashes = this.flashes.filter((f) => nowPerf - f.startPerfMs <= f.durationMs);
     for (const f of this.flashes) {
-      const p = clamp8((nowPerf - f.startPerfMs) / f.durationMs, 0, 1);
+      const p = clamp9((nowPerf - f.startPerfMs) / f.durationMs, 0, 1);
       const inv = 1 - p;
       const expand = 14 * (1 - Math.pow(inv, 2));
       ctx.save();
@@ -7084,7 +7489,7 @@ var CalibrationModal = class {
       if (age < 750) {
         const meta = TIER_META[this.lastTier];
         ctx.save();
-        ctx.globalAlpha = clamp8(1 - age / 750, 0, 1);
+        ctx.globalAlpha = clamp9(1 - age / 750, 0, 1);
         ctx.textAlign = "center";
         ctx.font = `800 17px ${MASTER_THEME_TOKENS.fontUi}`;
         ctx.fillStyle = meta.color;
@@ -7119,12 +7524,12 @@ var CalibrationModal = class {
     ctx.fillStyle = "#f8fafc";
     ctx.fillRect(w / 2 - 1, barY - 7, 2, 14);
     for (const s of this.samples) {
-      const tx = w / 2 + clamp8(s.errorMs / maxMs, -1, 1) * halfW;
+      const tx = w / 2 + clamp9(s.errorMs / maxMs, -1, 1) * halfW;
       ctx.fillStyle = TIER_META[s.tier].color;
       ctx.fillRect(tx - 1, barY - 5, 2, 10);
     }
     if (this.samples.length > 0) {
-      const meanX = w / 2 + clamp8(this.getMeanErrorMs() / maxMs, -1, 1) * halfW;
+      const meanX = w / 2 + clamp9(this.getMeanErrorMs() / maxMs, -1, 1) * halfW;
       ctx.fillStyle = "#fbbf24";
       ctx.beginPath();
       ctx.moveTo(meanX, barY - 6);
@@ -7561,7 +7966,7 @@ var HitEffectsManager = class {
           });
         }
       }
-      if (playerIndex === 0 && !isMini && p.hitErrorMs !== null && !isMiss) {
+      if (!isMini && p.hitErrorMs !== null && !isMiss) {
         this.timingTicks.push({
           errorMs: p.hitErrorMs,
           timeMs,
@@ -7727,9 +8132,9 @@ var HitEffectsManager = class {
 };
 
 // src/web/renderer.ts
-var C2 = MASTER_THEME_TOKENS.colors;
+var C3 = MASTER_THEME_TOKENS.colors;
 var FONT_UI = MASTER_THEME_TOKENS.fontUi;
-var FONT_MONO = MASTER_THEME_TOKENS.fontMono;
+var FONT_MONO2 = MASTER_THEME_TOKENS.fontMono;
 var JUDGEMENT_LABELS = {
   purePerfect: {
     text: "PURE PERFECT",
@@ -7767,11 +8172,13 @@ var BattleRenderer = class {
   width;
   height;
   hitEffects;
+  combatImpact;
   constructor(canvas) {
     this.canvas = canvas;
     this.width = 1200;
     this.height = 740;
     this.hitEffects = new HitEffectsManager();
+    this.combatImpact = new CombatImpactManager();
     const c = canvas.getContext("2d");
     if (!c) throw new Error("2D Canvas context unavailable");
     this.ctx = c;
@@ -7779,6 +8186,7 @@ var BattleRenderer = class {
   }
   resetEffects() {
     this.hitEffects.reset();
+    this.combatImpact.reset();
   }
   resize() {
     const rect = this.canvas.getBoundingClientRect();
@@ -7826,8 +8234,13 @@ var BattleRenderer = class {
     const opp = isLeftYou ? p1 : p0;
     const interactiveYou = opts.interactiveYou ?? true;
     const chamfer = resolveChamferMetrics(tuning.chamferPreset);
+    const shakeIntensity = tuning.screenShakeIntensity;
+    const shake = this.combatImpact.getScreenShake(snapshot.effects, snapshot.timeMs, shakeIntensity);
     const topH = MASTER_THEME_TOKENS.arenaV3.topBarH;
+    ctx.save();
+    ctx.translate(shake.x * 0.45, shake.y * 0.45);
     this.drawV3TopBar(snapshot, w, topH, isLeftYou, interactiveYou, opts);
+    ctx.restore();
     const crestH = MASTER_THEME_TOKENS.arenaV3.crestH;
     const crestY = topH + 10;
     const playTop = crestY + crestH + 6;
@@ -7841,40 +8254,71 @@ var BattleRenderer = class {
     const rightW = Math.max(148, Math.min(!isLeftYou ? MASTER_THEME_TOKENS.arenaV3.primaryHighwayMaxW : MASTER_THEME_TOKENS.arenaV3.secondaryHighwayMaxW, rightAvail));
     const leftX = towerX - gap - leftW;
     const rightX = towerX + towerW + gap;
-    this.drawFactionCrest(leftX, crestY, leftW, crestH, `1P \xB7 ${p0.label.toUpperCase()}`, isLeftYou && interactiveYou, C2.blue1P, Math.round(chamfer.panelCutPx * 0.6));
-    this.drawFactionCrest(rightX, crestY, rightW, crestH, `2P \xB7 ${p1.label.toUpperCase()}`, !isLeftYou && interactiveYou, C2.red2P, Math.round(chamfer.panelCutPx * 0.6));
-    this.drawHighway(p0, leftX, playTop, leftW, playH, snapshot, opts, tuning, {
+    const kin0 = this.combatImpact.getPlayerKinematics(0, snapshot.effects, snapshot.timeMs, isLeftYou && interactiveYou, shakeIntensity);
+    const kin1 = this.combatImpact.getPlayerKinematics(1, snapshot.effects, snapshot.timeMs, !isLeftYou && interactiveYou, shakeIntensity);
+    const lx = leftX + kin0.offsetX;
+    const lyTop = playTop + kin0.offsetY;
+    const lCrestY = crestY + kin0.offsetY;
+    const rx = rightX + kin1.offsetX;
+    const ryTop = playTop + kin1.offsetY;
+    const rCrestY = crestY + kin1.offsetY;
+    ctx.save();
+    ctx.translate(shake.x, shake.y);
+    this.drawFactionCrest(lx, lCrestY, leftW, crestH, `1P \xB7 ${p0.label.toUpperCase()}`, isLeftYou && interactiveYou, C3.blue1P, Math.round(chamfer.panelCutPx * 0.6));
+    this.drawFactionCrest(rx, rCrestY, rightW, crestH, `2P \xB7 ${p1.label.toUpperCase()}`, !isLeftYou && interactiveYou, C3.red2P, Math.round(chamfer.panelCutPx * 0.6));
+    this.drawHighway(p0, lx, lyTop, leftW, playH, snapshot, opts, tuning, {
       isPrimary: isLeftYou,
       isMini: !isLeftYou && leftW < 195,
-      factionCol: C2.blue1P
+      factionCol: C3.blue1P
     });
-    this.drawHighway(p1, rightX, playTop, rightW, playH, snapshot, opts, tuning, {
+    this.drawHighway(p1, rx, ryTop, rightW, playH, snapshot, opts, tuning, {
       isPrimary: !isLeftYou,
       isMini: isLeftYou && rightW < 195,
-      factionCol: C2.red2P
+      factionCol: C3.red2P
     });
+    if (kin0.wallFlashAlpha > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = kin0.wallFlashAlpha * 0.9;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(lx + leftW - 3, lyTop, 5, playH);
+      ctx.fillStyle = C3.red2P;
+      ctx.globalAlpha = kin0.wallFlashAlpha * 0.35;
+      ctx.fillRect(lx + leftW - 18, lyTop, 18, playH);
+      ctx.restore();
+    }
+    if (kin1.wallFlashAlpha > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = kin1.wallFlashAlpha * 0.9;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(rx - 2, ryTop, 5, playH);
+      ctx.fillStyle = C3.blue1P;
+      ctx.globalAlpha = kin1.wallFlashAlpha * 0.35;
+      ctx.fillRect(rx, ryTop, 18, playH);
+      ctx.restore();
+    }
     drawF1ArmorFrame(ctx, towerX, crestY, towerW, crestH + 6 + playH, {
-      accent: C2.volt,
-      border: C2.voltBorder,
+      accent: shake.clashFlash > 0.15 ? "#ffffff" : C3.volt,
+      border: shake.clashFlash > 0.15 ? C3.volt : C3.voltBorder,
       fill: "rgba(13, 19, 29, 0.94)",
-      cutPx: chamfer.panelCutPx
+      cutPx: chamfer.panelCutPx,
+      lineWidth: shake.clashFlash > 0.15 ? 2.4 : 1.5
     });
     const tTop = crestY + 12;
     const youDelta = you.score.matchScore - opp.score.matchScore;
     ctx.textAlign = "center";
-    ctx.font = `700 9px ${FONT_MONO}`;
-    ctx.fillStyle = C2.muted;
+    ctx.font = `700 9px ${FONT_MONO2}`;
+    ctx.fillStyle = C3.muted;
     ctx.fillText(t(opts.locale, "hud_score_delta"), w / 2, tTop + 8);
-    ctx.font = `900 18px ${FONT_MONO}`;
-    ctx.fillStyle = youDelta >= 0 ? C2.volt : C2.red2P;
+    ctx.font = `900 18px ${FONT_MONO2}`;
+    ctx.fillStyle = youDelta >= 0 ? C3.volt : C3.red2P;
     ctx.fillText(`${youDelta >= 0 ? "+" : ""}${youDelta.toFixed(2)}%`, w / 2, tTop + 29);
     const tugX = towerX + 14;
     const tugW = towerW - 28;
     const tugY = tTop + 37;
     const p0Share = Math.max(0.16, Math.min(0.84, 0.5 + (p0.score.matchScore - p1.score.matchScore) * 0.08));
-    ctx.fillStyle = C2.blue1P;
+    ctx.fillStyle = C3.blue1P;
     ctx.fillRect(tugX, tugY, Math.max(2, tugW * p0Share - 1), 5);
-    ctx.fillStyle = C2.red2P;
+    ctx.fillStyle = C3.red2P;
     ctx.fillRect(tugX + tugW * p0Share + 1, tugY, Math.max(2, tugW * (1 - p0Share) - 1), 5);
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(tugX + tugW * p0Share - 1, tugY - 2, 2, 9);
@@ -7882,63 +8326,70 @@ var BattleRenderer = class {
     const colW = Math.floor((towerW - 34) / 2);
     const c1X = towerX + 12;
     const c2X = towerX + towerW - 12 - colW;
-    const drawInBadge = (bx, pObj) => {
+    const drawInBadge = (bx, pObj, popScale) => {
       const amt = pObj.pendingIncomingTotal;
       const soonest = pObj.incomingQueue.length > 0 ? Math.min(...pObj.incomingQueue.map((pk) => pk.settleAtMs)) : Infinity;
       const remMs = Math.max(0, soonest - snapshot.timeMs);
       const urgent = amt > 0 && remMs < 900;
       const flash = urgent && Math.floor(Math.max(0, snapshot.timeMs) / 110) % 2 === 0;
       ctx.save();
-      ctx.fillStyle = amt > 0 ? flash ? "rgba(239, 68, 68, 0.45)" : urgent ? "rgba(220, 38, 38, 0.34)" : "rgba(255, 122, 26, 0.22)" : "rgba(30, 41, 59, 0.45)";
+      if (popScale > 1.01) {
+        const cx = bx + colW / 2;
+        const cy = inY + 14;
+        ctx.translate(cx, cy);
+        ctx.scale(popScale, popScale);
+        ctx.translate(-cx, -cy);
+      }
+      ctx.fillStyle = popScale > 1.08 ? "rgba(255, 255, 255, 0.28)" : amt > 0 ? flash ? "rgba(239, 68, 68, 0.45)" : urgent ? "rgba(220, 38, 38, 0.34)" : "rgba(255, 122, 26, 0.22)" : "rgba(30, 41, 59, 0.45)";
       ctx.fillRect(bx, inY, colW, 28);
-      ctx.fillStyle = amt > 0 ? urgent ? C2.red2P : C2.junk : C2.muted;
+      ctx.fillStyle = popScale > 1.08 ? C3.volt : amt > 0 ? urgent ? C3.red2P : C3.junk : C3.muted;
       ctx.fillRect(bx, inY, colW, 2);
-      ctx.font = `800 10px ${FONT_MONO}`;
+      ctx.font = `800 10px ${FONT_MONO2}`;
       ctx.textAlign = "center";
       ctx.fillText(`IN ${amt}`, bx + colW / 2, inY + 14);
-      ctx.font = `600 8.5px ${FONT_MONO}`;
-      ctx.fillStyle = amt > 0 ? "#fef3c7" : C2.muted;
+      ctx.font = `600 8.5px ${FONT_MONO2}`;
+      ctx.fillStyle = amt > 0 ? "#fef3c7" : C3.muted;
       ctx.fillText(amt > 0 ? `${(remMs / 1e3).toFixed(1)}s` : pObj.activeJunkCount > 0 ? `${pObj.activeJunkCount} JUNK` : "CLEAR", bx + colW / 2, inY + 24);
       ctx.restore();
     };
-    drawInBadge(c1X, p0);
-    drawInBadge(c2X, p1);
+    drawInBadge(c1X, p0, kin0.inBadgeScale);
+    drawInBadge(c2X, p1, kin1.inBadgeScale);
     const gTop = inY + 38;
     const gBot = playTop + playH - 66;
     const gH = Math.max(84, gBot - gTop);
-    drawF1SlantedGaugeCells(ctx, c1X, gTop, colW, gH, p0.attackBank, p0.maxBank, C2.blue1P, 1, chamfer.cutScale);
-    drawF1SlantedGaugeCells(ctx, c2X, gTop, colW, gH, p1.attackBank, p1.maxBank, C2.red2P, -1, chamfer.cutScale);
+    drawF1SlantedGaugeCells(ctx, c1X, gTop, colW, gH, p0.attackBank, p0.maxBank, C3.blue1P, 1, chamfer.cutScale);
+    drawF1SlantedGaugeCells(ctx, c2X, gTop, colW, gH, p1.attackBank, p1.maxBank, C3.red2P, -1, chamfer.cutScale);
     const chY = gBot + 5;
     ctx.fillStyle = "#1e293b";
     ctx.fillRect(c1X, chY, colW, 4);
     ctx.fillRect(c2X, chY, colW, 4);
     if (p0.attackCharge > 0) {
-      ctx.fillStyle = C2.blue1P;
+      ctx.fillStyle = C3.blue1P;
       ctx.fillRect(c1X, chY, Math.max(3, colW * p0.attackCharge), 4);
     }
     if (p1.attackCharge > 0) {
-      ctx.fillStyle = C2.red2P;
+      ctx.fillStyle = C3.red2P;
       ctx.fillRect(c2X, chY, Math.max(3, colW * p1.attackCharge), 4);
     }
-    ctx.font = `800 11px ${FONT_MONO}`;
+    ctx.font = `800 11px ${FONT_MONO2}`;
     ctx.textAlign = "center";
-    ctx.fillStyle = C2.blue1P;
+    ctx.fillStyle = C3.blue1P;
     ctx.fillText(`${p0.attackBank} AP`, c1X + colW / 2, chY + 19);
-    ctx.fillStyle = C2.red2P;
+    ctx.fillStyle = C3.red2P;
     ctx.fillText(`${p1.attackBank} AP`, c2X + colW / 2, chY + 19);
-    ctx.font = `600 9px ${FONT_MONO}`;
+    ctx.font = `600 9px ${FONT_MONO2}`;
     ctx.fillStyle = "#fbbf24";
     ctx.fillText(`\u26A1${p0.combatStreak}`, c1X + colW / 2, chY + 32);
     ctx.fillText(`\u26A1${p1.combatStreak}`, c2X + colW / 2, chY + 32);
     const spY = playTop + playH - 14;
     const youTier = you.attackBank >= 11 ? "overdrive" : you.attackBank >= 6 ? "assault" : "skirmish";
-    ctx.font = `900 10px ${FONT_MONO}`;
+    ctx.font = `900 10px ${FONT_MONO2}`;
     ctx.textAlign = "center";
     if (snapshot.attacksLocked) {
-      ctx.fillStyle = C2.muted;
+      ctx.fillStyle = C3.muted;
       ctx.fillText(t(opts.locale, "hud_locked"), w / 2, spY);
     } else if (you.canFireDefensive) {
-      ctx.fillStyle = C2.volt;
+      ctx.fillStyle = C3.volt;
       const lbl = `${t(opts.locale, "hud_space_key")} ${t(opts.locale, "hud_space_cancel")}`;
       ctx.fillText(isLeftYou ? `\u25C0 ${lbl}` : `${lbl} \u25B6`, w / 2, spY);
     } else if (you.canFireOffensive) {
@@ -7946,15 +8397,24 @@ var BattleRenderer = class {
       const lbl = `${t(opts.locale, "hud_space_key")} ${t(opts.locale, `hud_tier_${youTier}`)}`;
       ctx.fillText(isLeftYou ? `\u25C0 ${lbl}` : `${lbl} \u25B6`, w / 2, spY);
     } else {
-      ctx.fillStyle = C2.muted;
+      ctx.fillStyle = C3.muted;
       ctx.fillText(t(opts.locale, "hud_build_ap"), w / 2, spY);
     }
-    this.drawV3CombatEffects(snapshot, leftX + leftW, rightX, playTop + playH * 0.48, opts.locale);
+    this.combatImpact.renderProjectilesAndImpacts(ctx, snapshot, {
+      leftAttachX: lx + leftW,
+      rightAttachX: rx,
+      towerCenterX: w / 2,
+      midY: playTop + playH * 0.48,
+      leftInY: inY + 14,
+      rightInY: inY + 14
+    }, opts.locale);
     if (snapshot.timeMs < 0) {
-      const targetX = isLeftYou ? leftX : rightX;
+      const targetX = isLeftYou ? lx : rx;
       const targetW = isLeftYou ? leftW : rightW;
-      this.drawCountdownOverlay(snapshot, targetX, playTop, targetW, playH, opts, isLeftYou ? C2.blue1P : C2.red2P);
+      const targetY = isLeftYou ? lyTop : ryTop;
+      this.drawCountdownOverlay(snapshot, targetX, targetY, targetW, playH, opts, isLeftYou ? C3.blue1P : C3.red2P);
     }
+    ctx.restore();
   }
   drawV3TopBar(snapshot, w, topH, isLeftYou, interactiveYou, opts) {
     const ctx = this.ctx;
@@ -7962,52 +8422,52 @@ var BattleRenderer = class {
     const p1 = snapshot.players[1];
     ctx.fillStyle = "rgba(12, 17, 26, 0.92)";
     ctx.fillRect(0, 0, w, topH);
-    ctx.fillStyle = C2.blue1P;
+    ctx.fillStyle = C3.blue1P;
     ctx.fillRect(0, topH - 2, w * 0.34, isLeftYou ? 2.5 : 1.5);
-    ctx.fillStyle = C2.red2P;
+    ctx.fillStyle = C3.red2P;
     ctx.fillRect(w * 0.66, topH - 2, w * 0.34, !isLeftYou ? 2.5 : 1.5);
     ctx.fillStyle = "rgba(148, 163, 184, 0.22)";
     ctx.fillRect(w * 0.34, topH - 1, w * 0.32, 1);
     ctx.textAlign = "left";
-    ctx.font = `900 15px ${FONT_MONO}`;
-    ctx.fillStyle = C2.blue1P;
+    ctx.font = `900 15px ${FONT_MONO2}`;
+    ctx.fillStyle = C3.blue1P;
     const p0ScoreText = `1P  ${p0.score.matchScore.toFixed(2)}%`;
     ctx.fillText(p0ScoreText, 16, 25);
     if (isLeftYou && interactiveYou) {
       const badgeX = 16 + ctx.measureText(p0ScoreText).width + 10;
-      ctx.fillStyle = C2.volt;
+      ctx.fillStyle = C3.volt;
       ctx.fillRect(badgeX, 12, 38, 16);
-      ctx.fillStyle = C2.voltInk;
-      ctx.font = `900 10px ${FONT_MONO}`;
+      ctx.fillStyle = C3.voltInk;
+      ctx.font = `900 10px ${FONT_MONO2}`;
       ctx.textAlign = "center";
       ctx.fillText(t(opts.locale, "hud_you"), badgeX + 19, 23.5);
       ctx.textAlign = "left";
     }
-    ctx.font = `600 10px ${FONT_MONO}`;
-    ctx.fillStyle = C2.muted;
+    ctx.font = `600 10px ${FONT_MONO2}`;
+    ctx.fillStyle = C3.muted;
     ctx.fillText(`COMBO ${p0.chartCombo} \xB7 LEAK -${p0.score.junkLeakagePct.toFixed(2)}% \xB7 NPS ${p0.localMergedNPS}`, 16, 44);
     ctx.textAlign = "right";
-    ctx.font = `900 15px ${FONT_MONO}`;
-    ctx.fillStyle = C2.red2P;
+    ctx.font = `900 15px ${FONT_MONO2}`;
+    ctx.fillStyle = C3.red2P;
     const p1ScoreText = `${p1.score.matchScore.toFixed(2)}%  2P`;
     ctx.fillText(p1ScoreText, w - 16, 25);
     if (!isLeftYou && interactiveYou) {
       const badgeW = 38;
       const badgeX = w - 16 - ctx.measureText(p1ScoreText).width - 10 - badgeW;
-      ctx.fillStyle = C2.volt;
+      ctx.fillStyle = C3.volt;
       ctx.fillRect(badgeX, 12, badgeW, 16);
-      ctx.fillStyle = C2.voltInk;
-      ctx.font = `900 10px ${FONT_MONO}`;
+      ctx.fillStyle = C3.voltInk;
+      ctx.font = `900 10px ${FONT_MONO2}`;
       ctx.textAlign = "center";
       ctx.fillText(t(opts.locale, "hud_you"), badgeX + badgeW / 2, 23.5);
       ctx.textAlign = "right";
     }
-    ctx.font = `600 10px ${FONT_MONO}`;
-    ctx.fillStyle = C2.muted;
+    ctx.font = `600 10px ${FONT_MONO2}`;
+    ctx.fillStyle = C3.muted;
     ctx.fillText(`NPS ${p1.localMergedNPS} \xB7 LEAK -${p1.score.junkLeakagePct.toFixed(2)}% \xB7 COMBO ${p1.chartCombo}`, w - 16, 44);
     ctx.textAlign = "center";
     ctx.font = `800 12px ${FONT_UI}`;
-    ctx.fillStyle = C2.text;
+    ctx.fillStyle = C3.text;
     const starStr = snapshot.song.starRating !== void 0 ? ` \u2605${snapshot.song.starRating.toFixed(2)}` : "";
     const titleStr = `${snapshot.song.title}${starStr} (${snapshot.song.bpm} BPM)`;
     ctx.fillText(titleStr, w / 2, 20);
@@ -8018,15 +8478,15 @@ var BattleRenderer = class {
     const cutoffFrac = Math.max(0, Math.min(1, snapshot.attackCutoffMs / Math.max(1, snapshot.durationMs)));
     ctx.fillStyle = "rgba(148, 163, 184, 0.22)";
     ctx.fillRect(barX, barY, barW, 5);
-    ctx.fillStyle = snapshot.attacksLocked ? C2.cutoff : C2.volt;
+    ctx.fillStyle = snapshot.attacksLocked ? C3.cutoff : C3.volt;
     ctx.fillRect(barX, barY, barW * progress, 5);
     const cutoffX = barX + barW * cutoffFrac;
-    ctx.fillStyle = C2.cutoff;
+    ctx.fillStyle = C3.cutoff;
     ctx.fillRect(cutoffX - 1, barY - 3, 2.5, 11);
     const timeLeftSec = Math.max(0, Math.ceil((snapshot.durationMs - snapshot.timeMs) / 1e3));
     const cutoffLeftSec = Math.max(0, Math.ceil((snapshot.attackCutoffMs - snapshot.timeMs) / 1e3));
-    ctx.font = `600 9.5px ${FONT_MONO}`;
-    ctx.fillStyle = snapshot.attacksLocked ? C2.cutoff : C2.muted;
+    ctx.font = `600 9.5px ${FONT_MONO2}`;
+    ctx.fillStyle = snapshot.attacksLocked ? C3.cutoff : C3.muted;
     ctx.fillText(snapshot.attacksLocked ? t(opts.locale, "hud_final_stretch") : t(opts.locale, "hud_time_left", {
       sec: timeLeftSec,
       cut: cutoffLeftSec
@@ -8035,71 +8495,33 @@ var BattleRenderer = class {
   drawFactionCrest(x, y, w, h, label, isYou, factionCol, cutPx) {
     const ctx = this.ctx;
     drawF1ArmorFrame(ctx, x, y, w, h, {
-      accent: isYou ? C2.volt : factionCol,
+      accent: isYou ? C3.volt : factionCol,
       border: isYou ? factionCol : "rgba(148, 163, 184, 0.32)",
-      fill: isYou ? factionCol === C2.red2P ? "rgba(65, 16, 28, 0.90)" : "rgba(10, 38, 58, 0.90)" : "rgba(17, 23, 34, 0.88)",
+      fill: isYou ? factionCol === C3.red2P ? "rgba(65, 16, 28, 0.90)" : "rgba(10, 38, 58, 0.90)" : "rgba(17, 23, 34, 0.88)",
       cutPx,
       reticles: false
     });
     ctx.save();
-    ctx.font = `800 11px ${FONT_MONO}`;
+    ctx.font = `800 11px ${FONT_MONO2}`;
     ctx.textAlign = "left";
     ctx.fillStyle = factionCol;
     const maxLabel = label.length > 22 ? `${label.slice(0, 21)}\u2026` : label;
     ctx.fillText(maxLabel, x + 10, y + 16);
     if (isYou) {
       const bw = 42;
-      ctx.fillStyle = C2.volt;
+      ctx.fillStyle = C3.volt;
       ctx.fillRect(x + w - bw - 10, y + 5, bw, 14);
-      ctx.fillStyle = C2.voltInk;
-      ctx.font = `900 10px ${FONT_MONO}`;
+      ctx.fillStyle = C3.voltInk;
+      ctx.font = `900 10px ${FONT_MONO2}`;
       ctx.textAlign = "center";
       ctx.fillText("YOU", x + w - bw / 2 - 10, y + 15.5);
     } else {
-      ctx.font = `700 9.5px ${FONT_MONO}`;
+      ctx.font = `700 9.5px ${FONT_MONO2}`;
       ctx.textAlign = "right";
-      ctx.fillStyle = C2.muted;
+      ctx.fillStyle = C3.muted;
       ctx.fillText("RIVAL", x + w - 10, y + 15.5);
     }
     ctx.restore();
-  }
-  drawV3CombatEffects(snapshot, leftRightEdge, rightLeftEdge, midY, locale) {
-    const ctx = this.ctx;
-    const cx = (leftRightEdge + rightLeftEdge) / 2;
-    for (const ef of snapshot.effects) {
-      const age = snapshot.timeMs - ef.timeMs;
-      if (age < 0 || age > 950) continue;
-      const prog = age / 950;
-      const alpha = Math.max(0, 1 - prog);
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      if (ef.type === "attack_canceled") {
-        ctx.strokeStyle = C2.volt;
-        ctx.lineWidth = 2.5;
-        drawDiamond(ctx, cx, midY, 16 + prog * 44, false, true);
-        ctx.font = `900 12px ${FONT_MONO}`;
-        ctx.textAlign = "center";
-        ctx.fillStyle = C2.volt;
-        ctx.fillText(t(locale, "hud_shield_cancel", {
-          amount: ef.amount
-        }), cx, midY - 22 - prog * 18);
-      } else if (ef.type === "attack_sent") {
-        const fromLeft = ef.playerIndex === 0;
-        const x0 = fromLeft ? leftRightEdge : rightLeftEdge;
-        const x1 = fromLeft ? rightLeftEdge : leftRightEdge;
-        const curX = x0 + (x1 - x0) * Math.min(1, prog * 1.45);
-        const col = fromLeft ? C2.blue1P : C2.red2P;
-        ctx.strokeStyle = col;
-        ctx.lineWidth = ef.tier === "overdrive" ? 5 : ef.tier === "assault" ? 3.5 : 2.5;
-        ctx.beginPath();
-        ctx.moveTo(x0, midY);
-        ctx.lineTo(curX, midY);
-        ctx.stroke();
-        ctx.fillStyle = "#ffffff";
-        drawDiamond(ctx, curX, midY, 6, true, false);
-      }
-      ctx.restore();
-    }
   }
   // ===========================================================================
   // SELECTABLE FALLBACK: V0 CLASSIC SINGLE-FOCUS ARENA (UPGRADED WITH F1 + N1)
@@ -8113,11 +8535,18 @@ var BattleRenderer = class {
     const you = snapshot.players[youIdx];
     const opp = snapshot.players[oppIdx];
     const isLeftYou = tuning.playerSide === "left";
-    const youCol = isLeftYou ? C2.blue1P : C2.red2P;
-    const oppCol = isLeftYou ? C2.red2P : C2.blue1P;
+    const youCol = isLeftYou ? C3.blue1P : C3.red2P;
+    const oppCol = isLeftYou ? C3.red2P : C3.blue1P;
     const chamfer = resolveChamferMetrics(tuning.chamferPreset);
     const topH = MASTER_THEME_TOKENS.arenaV3.topBarH;
+    const shakeIntensity = tuning.screenShakeIntensity;
+    const shake = this.combatImpact.getScreenShake(snapshot.effects, snapshot.timeMs, shakeIntensity);
+    ctx.save();
+    ctx.translate(shake.x * 0.45, shake.y * 0.45);
     this.drawV3TopBar(snapshot, w, topH, isLeftYou, opts.interactiveYou ?? true, opts);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(shake.x, shake.y);
     const playTop = topH + 14;
     const playH = Math.max(240, h - playTop - 20);
     const highwayW = Math.min(340, Math.floor(w * 0.3));
@@ -8134,51 +8563,51 @@ var BattleRenderer = class {
         cutPx: chamfer.panelCutPx
       });
       ctx.textAlign = "left";
-      ctx.font = `800 12px ${FONT_MONO}`;
+      ctx.font = `800 12px ${FONT_MONO2}`;
       ctx.fillStyle = youCol;
       ctx.fillText(you.label.toUpperCase(), 26, playTop + 30);
-      ctx.font = `900 26px ${FONT_MONO}`;
-      ctx.fillStyle = C2.text;
+      ctx.font = `900 26px ${FONT_MONO2}`;
+      ctx.fillStyle = C3.text;
       ctx.fillText(`${you.score.matchScore.toFixed(2)}%`, 26, playTop + 62);
-      ctx.font = `600 11px ${FONT_MONO}`;
-      ctx.fillStyle = C2.muted;
+      ctx.font = `600 11px ${FONT_MONO2}`;
+      ctx.fillStyle = C3.muted;
       ctx.fillText(t(opts.locale, "hud_orig_chart", {
         val: you.score.chartScore.toFixed(2)
       }), 26, playTop + 86);
-      ctx.fillStyle = you.score.junkLeakagePct > 0 ? C2.red2P : "#4ade80";
+      ctx.fillStyle = you.score.junkLeakagePct > 0 ? C3.red2P : "#4ade80";
       ctx.fillText(t(opts.locale, "hud_junk_leak", {
         val: you.score.junkLeakagePct.toFixed(2)
       }), 26, playTop + 106);
-      ctx.fillStyle = C2.text;
+      ctx.fillStyle = C3.text;
       ctx.fillText(`COMBO ${you.chartCombo}  |  \u26A1${you.combatStreak}`, 26, playTop + 136);
-      ctx.fillStyle = C2.muted;
+      ctx.fillStyle = C3.muted;
       ctx.fillText(t(opts.locale, "hud_local_nps", {
         merged: you.localMergedNPS,
         base: you.localOriginalNPS
       }), 26, playTop + 162);
-      ctx.fillStyle = C2.junk;
+      ctx.fillStyle = C3.junk;
       ctx.fillText(t(opts.locale, "hud_junk_cleared", {
         cleared: you.score.junkPerfect + you.score.junkGreat,
         total: you.score.junkReceived
       }), 26, playTop + 184);
-      ctx.fillStyle = C2.muted;
+      ctx.fillStyle = C3.muted;
       ctx.fillText(t(opts.locale, "hud_ap_sent_cancel", {
         sent: you.telemetry.totalAPSent,
         canceled: you.telemetry.totalAPCanceled
       }), 26, playTop + 206);
     }
     drawF1ArmorFrame(ctx, garbageX, playTop + 6, garbageW, playH - 12, {
-      accent: C2.junk,
-      border: you.pendingIncomingTotal > 0 ? C2.junk : C2.border,
+      accent: C3.junk,
+      border: you.pendingIncomingTotal > 0 ? C3.junk : C3.border,
       cutPx: Math.round(chamfer.panelCutPx * 0.7),
       reticles: false
     });
     ctx.textAlign = "center";
-    ctx.font = `700 9px ${FONT_MONO}`;
-    ctx.fillStyle = C2.muted;
+    ctx.font = `700 9px ${FONT_MONO2}`;
+    ctx.fillStyle = C3.muted;
     ctx.fillText("IN", garbageX + garbageW / 2, playTop + 24);
-    ctx.font = `900 16px ${FONT_MONO}`;
-    ctx.fillStyle = you.pendingIncomingTotal > 0 ? C2.junk : C2.muted;
+    ctx.font = `900 16px ${FONT_MONO2}`;
+    ctx.fillStyle = you.pendingIncomingTotal > 0 ? C3.junk : C3.muted;
     ctx.fillText(String(you.pendingIncomingTotal), garbageX + garbageW / 2, playTop + 42);
     let cy = playTop + playH - 14;
     const pxPerAP = (playH - 68) / 20;
@@ -8187,10 +8616,10 @@ var BattleRenderer = class {
       if (sh < 8) break;
       const ty = cy - sh;
       const remMs = Math.max(0, pkt.settleAtMs - snapshot.timeMs);
-      ctx.fillStyle = remMs < 850 ? "#dc2626" : C2.junk;
+      ctx.fillStyle = remMs < 850 ? "#dc2626" : C3.junk;
       ctx.fillRect(garbageX + 6, ty, garbageW - 12, sh);
       ctx.fillStyle = "#fff";
-      ctx.font = `700 9.5px ${FONT_MONO}`;
+      ctx.font = `700 9.5px ${FONT_MONO2}`;
       ctx.fillText(`${pkt.remainingAmount}AP`, garbageX + garbageW / 2, ty + sh / 2 + 3);
       cy = ty - 4;
     }
@@ -8202,15 +8631,15 @@ var BattleRenderer = class {
     const tier = you.attackBank >= 11 ? "overdrive" : you.attackBank >= 6 ? "assault" : "skirmish";
     drawF1ArmorFrame(ctx, bankX, playTop + 6, bankW, playH - 12, {
       accent: TIER_COLORS[tier],
-      border: you.canFireOffensive || you.canFireDefensive ? TIER_COLORS[tier] : C2.border,
+      border: you.canFireOffensive || you.canFireDefensive ? TIER_COLORS[tier] : C3.border,
       cutPx: Math.round(chamfer.panelCutPx * 0.7),
       reticles: false
     });
     ctx.textAlign = "center";
-    ctx.font = `700 9px ${FONT_MONO}`;
-    ctx.fillStyle = C2.muted;
+    ctx.font = `700 9px ${FONT_MONO2}`;
+    ctx.fillStyle = C3.muted;
     ctx.fillText("AP", bankX + bankW / 2, playTop + 24);
-    ctx.font = `900 18px ${FONT_MONO}`;
+    ctx.font = `900 18px ${FONT_MONO2}`;
     ctx.fillStyle = TIER_COLORS[tier];
     ctx.fillText(String(you.attackBank), bankX + bankW / 2, playTop + 44);
     drawF1SlantedGaugeCells(ctx, bankX + 12, playTop + 56, bankW - 24, playH - 114, you.attackBank, you.maxBank, youCol, 1, chamfer.cutScale);
@@ -8223,11 +8652,11 @@ var BattleRenderer = class {
         cutPx: chamfer.panelCutPx
       });
       ctx.textAlign = "left";
-      ctx.font = `800 12px ${FONT_MONO}`;
+      ctx.font = `800 12px ${FONT_MONO2}`;
       ctx.fillStyle = oppCol;
       ctx.fillText(opp.label.toUpperCase(), oppAreaX + 14, playTop + 28);
       ctx.textAlign = "right";
-      ctx.fillStyle = C2.text;
+      ctx.fillStyle = C3.text;
       ctx.fillText(`${opp.score.matchScore.toFixed(2)}%`, oppAreaX + oppAreaW - 14, playTop + 28);
       const miniW = Math.min(200, oppAreaW - 28);
       const miniX = oppAreaX + Math.floor((oppAreaW - miniW) / 2);
@@ -8237,10 +8666,18 @@ var BattleRenderer = class {
         factionCol: oppCol
       });
     }
-    this.drawV3CombatEffects(snapshot, highwayX + highwayW, oppAreaX, playTop + playH * 0.48, opts.locale);
+    this.combatImpact.renderProjectilesAndImpacts(ctx, snapshot, {
+      leftAttachX: highwayX + highwayW,
+      rightAttachX: oppAreaX,
+      towerCenterX: (highwayX + highwayW + oppAreaX) / 2,
+      midY: playTop + playH * 0.48,
+      leftInY: playTop + 34,
+      rightInY: playTop + 34
+    }, opts.locale);
     if (snapshot.timeMs < 0) {
       this.drawCountdownOverlay(snapshot, highwayX, playTop, highwayW, playH, opts, youCol);
     }
+    ctx.restore();
   }
   // ===========================================================================
   // SHARED ATOMIC 4K HIGHWAY RENDERER (N1 PRISM CRYSTAL / CLASSIC BAR)
@@ -8261,7 +8698,7 @@ var BattleRenderer = class {
     ctx.clip();
     ctx.fillStyle = `rgba(5, 7, 10, ${tuning.highwayDimAlpha.toFixed(2)})`;
     ctx.fillRect(x, y, w, h);
-    const rgb = cfg.factionCol === C2.red2P ? C2.red2PLightRgb : C2.blue1PLightRgb;
+    const rgb = cfg.factionCol === C3.red2P ? C3.red2PLightRgb : C3.blue1PLightRgb;
     const lipAlpha = cfg.isPrimary ? 0.16 : 0.08;
     const lipG = ctx.createLinearGradient(x, y, x, y + h);
     lipG.addColorStop(0, `rgba(${rgb}, ${lipAlpha})`);
@@ -8344,7 +8781,7 @@ var BattleRenderer = class {
       const age = snapshot.timeMs - p.lastPopup.timeMs;
       const alpha = Math.max(0, 1 - age / 580);
       const meta = JUDGEMENT_LABELS[p.lastPopup.judgement];
-      const textColor = p.lastPopup.source === "junk" && p.lastPopup.judgement !== "miss" ? C2.junk : meta.color;
+      const textColor = p.lastPopup.source === "junk" && p.lastPopup.judgement !== "miss" ? C3.junk : meta.color;
       const label = p.lastPopup.holdEvent === "hold_break" ? "HOLD MISS" : p.lastPopup.source === "junk" && p.lastPopup.judgement !== "miss" ? `JUNK ${meta.text}` : meta.text;
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -8368,13 +8805,13 @@ var BattleRenderer = class {
         ctx.fillText(label, popX, popY);
       }
       if (cfg.isPrimary && p.chartCombo > 1) {
-        ctx.font = `900 28px ${FONT_MONO}`;
-        ctx.fillStyle = C2.text;
+        ctx.font = `900 28px ${FONT_MONO2}`;
+        ctx.fillStyle = C3.text;
         ctx.fillText(String(p.chartCombo), popX, popY + 32);
       }
       if (cfg.isPrimary && opts.showHitErrorMs && p.lastPopup.hitErrorMs !== null && p.lastPopup.judgement !== "miss") {
         const sign = p.lastPopup.hitErrorMs >= 0 ? "+" : "";
-        ctx.font = `700 11px ${FONT_MONO}`;
+        ctx.font = `700 11px ${FONT_MONO2}`;
         ctx.fillStyle = "#cbd5e1";
         ctx.fillText(`${sign}${Math.round(p.lastPopup.hitErrorMs)}ms`, popX, popY + (p.chartCombo > 1 ? 48 : 18));
       }
@@ -8385,7 +8822,7 @@ var BattleRenderer = class {
     }
     ctx.restore();
     ctx.save();
-    ctx.strokeStyle = cfg.isPrimary ? cfg.factionCol : cfg.factionCol === C2.red2P ? "rgba(255, 51, 85, 0.52)" : "rgba(56, 189, 248, 0.52)";
+    ctx.strokeStyle = cfg.isPrimary ? cfg.factionCol : cfg.factionCol === C3.red2P ? "rgba(255, 51, 85, 0.52)" : "rgba(56, 189, 248, 0.52)";
     ctx.lineWidth = cfg.isPrimary ? 2.2 : 1.4;
     ctx.strokeRect(x, y, w, h);
     if (cfg.isPrimary) {
@@ -8445,17 +8882,17 @@ var BattleRenderer = class {
     ctx.fillRect(highwayX, playTop, highwayW, playH);
     ctx.textAlign = "center";
     ctx.font = `800 16px ${FONT_UI}`;
-    ctx.fillStyle = C2.text;
+    ctx.fillStyle = C3.text;
     ctx.fillText(`${snapshot.song.title} \u2014 ${snapshot.song.bpm} BPM`, highwayX + highwayW / 2, playTop + playH * 0.28);
     if (opts.matchBanner) {
-      ctx.font = `700 11px ${FONT_MONO}`;
-      ctx.fillStyle = C2.volt;
+      ctx.font = `700 11px ${FONT_MONO2}`;
+      ctx.fillStyle = C3.volt;
       ctx.fillText(opts.matchBanner, highwayX + highwayW / 2, playTop + playH * 0.34);
     }
-    ctx.font = `900 58px ${FONT_MONO}`;
+    ctx.font = `900 58px ${FONT_MONO2}`;
     ctx.fillStyle = factionCol;
     ctx.fillText(sec > 0 ? String(sec) : "GO!", highwayX + highwayW / 2, playTop + playH * 0.48);
-    ctx.font = `700 12px ${FONT_MONO}`;
+    ctx.font = `700 12px ${FONT_MONO2}`;
     ctx.fillStyle = "#cbd5e1";
     ctx.fillText(t(opts.locale, "hud_countdown_hint"), highwayX + highwayW / 2, playTop + playH * 0.56);
     ctx.restore();
@@ -8525,7 +8962,7 @@ var PREVIEW_PATTERN = [
     isJunk: true
   }
 ];
-function clamp9(v, min, max) {
+function clamp10(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 function approachMsToOsuSpeed(approachMs) {
@@ -8599,13 +9036,13 @@ var ScrollSpeedModal = class {
         e.preventDefault();
         e.stopImmediatePropagation();
         const st = this.callbacks.getState();
-        this.callbacks.onChangeScrollApproachMs(clamp9(st.scrollApproachMs + 10, MIN_APPROACH_MS, MAX_APPROACH_MS));
+        this.callbacks.onChangeScrollApproachMs(clamp10(st.scrollApproachMs + 10, MIN_APPROACH_MS, MAX_APPROACH_MS));
         this.syncUI();
       } else if (e.code === "ArrowRight" || e.code === "ArrowUp") {
         e.preventDefault();
         e.stopImmediatePropagation();
         const st = this.callbacks.getState();
-        this.callbacks.onChangeScrollApproachMs(clamp9(st.scrollApproachMs - 10, MIN_APPROACH_MS, MAX_APPROACH_MS));
+        this.callbacks.onChangeScrollApproachMs(clamp10(st.scrollApproachMs - 10, MIN_APPROACH_MS, MAX_APPROACH_MS));
         this.syncUI();
       }
     };
@@ -8654,7 +9091,7 @@ var ScrollSpeedModal = class {
         btn.blur();
         const delta = Number(btn.dataset.scrollStep || 0);
         const st = this.callbacks.getState();
-        const next = clamp9(Math.round(st.scrollApproachMs + delta), MIN_APPROACH_MS, MAX_APPROACH_MS);
+        const next = clamp10(Math.round(st.scrollApproachMs + delta), MIN_APPROACH_MS, MAX_APPROACH_MS);
         this.callbacks.onChangeScrollApproachMs(next);
         this.syncUI();
       });
@@ -8662,7 +9099,7 @@ var ScrollSpeedModal = class {
     this.rootEl.querySelectorAll("button[data-scroll-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
         btn.blur();
-        const val = clamp9(Number(btn.dataset.scrollPreset || 650), MIN_APPROACH_MS, MAX_APPROACH_MS);
+        const val = clamp10(Number(btn.dataset.scrollPreset || 650), MIN_APPROACH_MS, MAX_APPROACH_MS);
         this.callbacks.onChangeScrollApproachMs(val);
         this.syncUI();
       });
@@ -8706,7 +9143,7 @@ var ScrollSpeedModal = class {
       if (!this.isOpen) return;
       e.preventDefault();
       const rect = this.canvas.getBoundingClientRect();
-      const relX = clamp9((e.clientX - rect.left) / Math.max(1, rect.width), 0, 0.999);
+      const relX = clamp10((e.clientX - rect.left) / Math.max(1, rect.width), 0, 0.999);
       const lane = Math.floor(relX * 4);
       this.triggerLaneTap(lane);
     });
@@ -9053,7 +9490,7 @@ var ScrollSpeedModal = class {
     ctx.restore();
     this.flashes = this.flashes.filter((f) => nowPerf - f.startPerfMs <= f.durationMs);
     for (const f of this.flashes) {
-      const p = clamp9((nowPerf - f.startPerfMs) / f.durationMs, 0, 1);
+      const p = clamp10((nowPerf - f.startPerfMs) / f.durationMs, 0, 1);
       const inv = 1 - p;
       const expand = 10 * (1 - inv * inv);
       const cx = padX + f.lane * laneW + laneW / 2;
@@ -9352,6 +9789,10 @@ function syncVisualControls() {
   const gradVal = document.getElementById("val-grad-intensity");
   if (gradRange) gradRange.value = String(settings.visual.factionGradIntensity);
   if (gradVal) gradVal.textContent = `${settings.visual.factionGradIntensity}%`;
+  const shakeRange = document.getElementById("opt-shake-intensity");
+  const shakeVal = document.getElementById("val-shake-intensity");
+  if (shakeRange) shakeRange.value = String(settings.visual.screenShakeIntensity);
+  if (shakeVal) shakeVal.textContent = `${settings.visual.screenShakeIntensity}%`;
   const laySel = document.getElementById("opt-battle-layout");
   if (laySel) laySel.value = settings.visual.battleLayout;
   const skinSel = document.getElementById("opt-note-skin");
@@ -9679,6 +10120,7 @@ function bindTreeAndControls() {
   const forceSongChk = document.getElementById("opt-force-song");
   const devModeChk = document.getElementById("opt-dev-mode");
   const gradRange = document.getElementById("opt-grad-intensity");
+  const shakeRange = document.getElementById("opt-shake-intensity");
   const layoutSel = document.getElementById("opt-battle-layout");
   const skinSel = document.getElementById("opt-note-skin");
   const chamferSel = document.getElementById("opt-chamfer-preset");
@@ -9730,6 +10172,11 @@ function bindTreeAndControls() {
   });
   gradRange.addEventListener("input", () => {
     settings.visual.factionGradIntensity = Number(gradRange.value);
+    savePrefs(settings);
+    syncVisualControls();
+  });
+  shakeRange.addEventListener("input", () => {
+    settings.visual.screenShakeIntensity = Number(shakeRange.value);
     savePrefs(settings);
     syncVisualControls();
   });
@@ -9936,9 +10383,6 @@ async function launchEngineWithConfig(params) {
       onInjectBurst: (amt) => {
         if (!activeEngine) return;
         activeEngine.injectDebugAttack(activeMatchPlayerIndex, amt);
-        if (!settings.muted) {
-          synth?.playAttackSent(amt > 10 ? "overdrive" : amt > 5 ? "assault" : "skirmish", 0.4);
-        }
       },
       onToggleWatchMode: () => {
         if (!activeEngine || replayPlaybackEvents) return;
@@ -10064,11 +10508,12 @@ function gameLoop() {
         if (ef.id > lastSeenEffectId) {
           lastSeenEffectId = ef.id;
           if (ef.type === "attack_sent") {
-            synth.playAttackSent(ef.tier ?? "skirmish", ef.playerIndex === yIdx ? 0.45 : 0.3);
-          } else if (ef.type === "attack_canceled" && ef.playerIndex === yIdx) {
-            synth.playSfx("cancel", 0.42);
-          } else if (ef.type === "junk_spawned" && ef.playerIndex === yIdx) {
-            synth.playSfx("junk_lock", 0.38);
+            synth.playAttackImpactSequence(ef.tier ?? "skirmish", ef.playerIndex, true);
+          } else if (ef.type === "attack_canceled") {
+            synth.playPannedSfx("cancel", ef.playerIndex === yIdx ? 0.54 : 0.36, 40, 0);
+          } else if (ef.type === "junk_spawned") {
+            const pan = ef.playerIndex === 0 ? -0.22 : 0.22;
+            synth.playPannedSfx("junk_lock", ef.playerIndex === yIdx ? 0.48 : 0.28, 0, pan);
           }
         }
       }

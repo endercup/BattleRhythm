@@ -392,6 +392,11 @@ function syncVisualControls(): void {
   if (gradRange) gradRange.value = String(settings.visual.factionGradIntensity);
   if (gradVal) gradVal.textContent = `${settings.visual.factionGradIntensity}%`;
 
+  const shakeRange = document.getElementById('opt-shake-intensity') as HTMLInputElement | null;
+  const shakeVal = document.getElementById('val-shake-intensity');
+  if (shakeRange) shakeRange.value = String(settings.visual.screenShakeIntensity);
+  if (shakeVal) shakeVal.textContent = `${settings.visual.screenShakeIntensity}%`;
+
   const laySel = document.getElementById('opt-battle-layout') as HTMLSelectElement | null;
   if (laySel) laySel.value = settings.visual.battleLayout;
 
@@ -764,6 +769,7 @@ function bindTreeAndControls(): void {
   const forceSongChk = document.getElementById('opt-force-song') as HTMLInputElement;
   const devModeChk = document.getElementById('opt-dev-mode') as HTMLInputElement;
   const gradRange = document.getElementById('opt-grad-intensity') as HTMLInputElement;
+  const shakeRange = document.getElementById('opt-shake-intensity') as HTMLInputElement;
   const layoutSel = document.getElementById('opt-battle-layout') as HTMLSelectElement;
   const skinSel = document.getElementById('opt-note-skin') as HTMLSelectElement;
   const chamferSel = document.getElementById('opt-chamfer-preset') as HTMLSelectElement;
@@ -820,6 +826,11 @@ function bindTreeAndControls(): void {
   // Live Visual Fine-Tuning Controls ([1.3.3])
   gradRange.addEventListener('input', () => {
     settings.visual.factionGradIntensity = Number(gradRange.value);
+    savePrefs(settings);
+    syncVisualControls();
+  });
+  shakeRange.addEventListener('input', () => {
+    settings.visual.screenShakeIntensity = Number(shakeRange.value);
     savePrefs(settings);
     syncVisualControls();
   });
@@ -1058,9 +1069,6 @@ async function launchEngineWithConfig(params: {
       onInjectBurst: (amt) => {
         if (!activeEngine) return;
         activeEngine.injectDebugAttack(activeMatchPlayerIndex, amt);
-        if (!settings.muted) {
-          synth?.playAttackSent(amt > 10 ? 'overdrive' : amt > 5 ? 'assault' : 'skirmish', 0.4);
-        }
       },
       onToggleWatchMode: () => {
         if (!activeEngine || replayPlaybackEvents) return;
@@ -1209,11 +1217,12 @@ function gameLoop(): void {
         if (ef.id > lastSeenEffectId) {
           lastSeenEffectId = ef.id;
           if (ef.type === 'attack_sent') {
-            synth.playAttackSent(ef.tier ?? 'skirmish', ef.playerIndex === yIdx ? 0.45 : 0.3);
-          } else if (ef.type === 'attack_canceled' && ef.playerIndex === yIdx) {
-            synth.playSfx('cancel', 0.42);
-          } else if (ef.type === 'junk_spawned' && ef.playerIndex === yIdx) {
-            synth.playSfx('junk_lock', 0.38);
+            synth.playAttackImpactSequence(ef.tier ?? 'skirmish', ef.playerIndex, true);
+          } else if (ef.type === 'attack_canceled') {
+            synth.playPannedSfx('cancel', ef.playerIndex === yIdx ? 0.54 : 0.36, 40, 0);
+          } else if (ef.type === 'junk_spawned') {
+            const pan = ef.playerIndex === 0 ? -0.22 : 0.22;
+            synth.playPannedSfx('junk_lock', ef.playerIndex === yIdx ? 0.48 : 0.28, 0, pan);
           }
         }
       }
