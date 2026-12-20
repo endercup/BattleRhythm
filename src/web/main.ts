@@ -43,6 +43,12 @@ import {
   listStoredOszPacks,
   saveStoredOszPack,
 } from './osz_store.ts';
+import {
+  animateModalOpenAfterLayout,
+  animateSettingsPaneSwitch,
+  closeModalAnimated,
+  transitionBetweenScreens,
+} from './page_transitions.ts';
 import { BattleRenderer } from './renderer.ts';
 import { ScrollSpeedModal, approachMsToOsuSpeed } from './scroll_modal.ts';
 import {
@@ -293,11 +299,10 @@ function drawTitleBackdropFrame(ts: number): void {
   }
 }
 
-function showScreen(name: ScreenId, updateHash = true): void {
+function showScreen(name: ScreenId, updateHash = true, animate = true): void {
+  const prev = currentScreen;
   currentScreen = name;
-  for (const [id, el] of Object.entries(screenEls)) {
-    el.classList.toggle('hidden', id !== name);
-  }
+  transitionBetweenScreens(prev, name, screenEls, animate);
 
   // Control Left-Blue / Right-Red ambient DOM wash
   const washMode = name === 'lobby' || name === 'results'
@@ -697,9 +702,15 @@ function bindTreeAndControls(): void {
         b.classList.toggle('active', active);
         b.setAttribute('aria-selected', String(active));
       });
+      let activePane: HTMLElement | null = null;
       document.querySelectorAll<HTMLElement>('[data-st-pane]').forEach((pane) => {
-        pane.classList.toggle('hidden', pane.dataset.stPane !== targetTab);
+        const isTarget = pane.dataset.stPane === targetTab;
+        pane.classList.toggle('hidden', !isTarget);
+        if (isTarget) activePane = pane;
       });
+      if (activePane) {
+        animateSettingsPaneSwitch(activePane);
+      }
     });
   });
 
@@ -1053,7 +1064,7 @@ async function launchEngineWithConfig(params: {
   playedHitsoundIds.clear();
 
   showScreen('match');
-  pauseModal.classList.add('hidden');
+  closeModalAnimated(pauseModal, true);
   syncToolbarLabels();
 
   if (!renderer) {
@@ -1266,11 +1277,12 @@ function togglePause(): void {
   if (!clock || !activeSongBuffer || !activeEngine || activeEngine.isFinished()) return;
   if (clock.isPaused()) {
     clock.resume(activeSongBuffer);
-    pauseModal.classList.add('hidden');
+    closeModalAnimated(pauseModal);
     inputManager?.setEnabled(!replayPlaybackEvents);
   } else {
     clock.pause();
     pauseModal.classList.remove('hidden');
+    animateModalOpenAfterLayout(pauseModal);
     inputManager?.setEnabled(false);
   }
 }
@@ -1489,7 +1501,7 @@ function init(): void {
     initialHashScreen && initialHashScreen !== 'match' && initialHashScreen !== 'results'
       ? initialHashScreen
       : 'title';
-  showScreen(safeInitial);
+  showScreen(safeInitial, true, false);
   restorePersistedOszPacks();
 }
 

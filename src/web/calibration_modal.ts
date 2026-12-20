@@ -11,6 +11,10 @@ import type { AudioClock } from './audio_clock.ts';
 import type { ProceduralAudioSynth } from './audio_synth.ts';
 import { type Locale, t } from './i18n.ts';
 import {
+  animateModalOpenAfterLayout,
+  closeModalAnimated,
+} from './page_transitions.ts';
+import {
   MASTER_THEME_TOKENS,
   type NoteSkinId,
   type PlayerSide,
@@ -264,6 +268,7 @@ export class CalibrationModal {
     this.isOpen = true;
     this.rootEl.classList.remove('hidden');
     this.resizeCanvas();
+    animateModalOpenAfterLayout(this.rootEl);
     this.resetStats();
     this.syncUI();
     this.startMetronome();
@@ -279,7 +284,7 @@ export class CalibrationModal {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
     }
-    this.rootEl.classList.add('hidden');
+    closeModalAnimated(this.rootEl);
     this.callbacks.onClose?.();
   }
 

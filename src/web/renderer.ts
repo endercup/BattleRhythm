@@ -409,6 +409,8 @@ export class BattleRenderer {
         midY: playTop + playH * 0.48,
         leftInY: inY + 14,
         rightInY: inY + 14,
+        playTop,
+        playH,
       },
       opts.locale,
     );
@@ -764,6 +766,8 @@ export class BattleRenderer {
         midY: playTop + playH * 0.48,
         leftInY: playTop + 34,
         rightInY: playTop + 34,
+        playTop,
+        playH,
       },
       opts.locale,
     );

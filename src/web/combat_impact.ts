@@ -33,6 +33,16 @@ export interface ArenaImpactGeometry {
   midY: number;
   leftInY: number;
   rightInY: number;
+  playTop?: number;
+  playH?: number;
+}
+
+export interface BoltTrajectory {
+  yStart: number;
+  yEnd: number;
+  ctrlX: number;
+  ctrlY: number;
+  band: 'upper' | 'lower';
 }
 
 interface TierSpec {
@@ -92,6 +102,66 @@ function detRand(seedA: number, seedB: number): number {
   let h = (Math.imul(seedA ^ 0x9e3779b9, 0x85ebca6b) + Math.imul(seedB + 1, 0xc2b2ae35)) >>> 0;
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
+}
+
+/**
+ * Deterministically computes a randomized upper/lower Bezier trajectory for each
+ * attack bolt around `geom.midY` so consecutive attacks spread organically above
+ * and below the center line while staying bit-exact on Pause & Replay.
+ */
+export function computeBoltTrajectory(
+  efId: number,
+  boltIndex: number,
+  boltCount: number,
+  x0: number,
+  x1: number,
+  geom: ArenaImpactGeometry,
+): BoltTrajectory {
+  const halfSpan = geom.playH !== undefined ? clamp(geom.playH * 0.36, 90, 210) : 155;
+  const minY = geom.playTop !== undefined ? geom.playTop + 34 : geom.midY - halfSpan;
+  const maxY = geom.playTop !== undefined && geom.playH !== undefined
+    ? geom.playTop + geom.playH - 34
+    : geom.midY + halfSpan;
+
+  const basePolarity: -1 | 1 = efId % 2 === 0 ? 1 : -1;
+  const primarySide: -1 | 1 = detRand(efId, 911) < 0.25 ? (-basePolarity as -1 | 1) : basePolarity;
+  const modeRand = detRand(efId, 977);
+
+  let side: -1 | 1 = primarySide;
+  if (boltIndex > 0) {
+    if (modeRand < 0.65) {
+      side = detRand(efId, boltIndex * 19 + 3) < 0.8 ? primarySide : (-primarySide as -1 | 1);
+    } else {
+      side = (boltIndex % 2 === 0 ? primarySide : -primarySide) as -1 | 1;
+    }
+  }
+
+  const slotFrac = boltCount > 1 ? boltIndex / (boltCount - 1) : 0.5;
+  const startMag = clamp(
+    (0.18 + slotFrac * 0.42 + detRand(efId, boltIndex * 17 + 5) * 0.32) * halfSpan,
+    24,
+    halfSpan * 0.94,
+  );
+  const endMag = clamp(
+    (0.20 + (1 - slotFrac) * 0.36 + detRand(efId, boltIndex * 17 + 7) * 0.36) * halfSpan,
+    26,
+    halfSpan * 0.95,
+  );
+  const tilt = (detRand(efId, boltIndex * 17 + 9) - 0.5) * 0.22 * halfSpan;
+
+  const yStart = clamp(geom.midY + side * startMag + tilt, minY, maxY);
+  const yEnd = clamp(geom.midY + side * endMag - tilt * 0.5, minY, maxY);
+  const arcLift = side * (32 + detRand(efId, boltIndex * 17 + 11) * 0.44 * halfSpan);
+  const ctrlY = clamp((yStart + yEnd) / 2 + arcLift, minY - 22, maxY + 22);
+  const ctrlX = x0 + (x1 - x0) * (0.40 + detRand(efId, boltIndex * 17 + 13) * 0.20);
+
+  return {
+    yStart,
+    yEnd,
+    ctrlX,
+    ctrlY,
+    band: side < 0 ? 'upper' : 'lower',
+  };
 }
 
 /**
@@ -317,9 +387,10 @@ export class CombatImpactManager {
     const fromLeft = ef.playerIndex === 0;
     const x0 = fromLeft ? geom.leftAttachX : geom.rightAttachX;
     const x1 = fromLeft ? geom.rightAttachX : geom.leftAttachX;
-    const targetInY = fromLeft ? geom.rightInY : geom.leftInY;
     const mainCol = fromLeft ? C.blue1P : C.red2P;
     const accentCol = ef.tier === 'overdrive' ? C.volt : '#ffffff';
+    const leadBolt = computeBoltTrajectory(ef.id, 0, spec.bolts, x0, x1, geom);
+    const minImpactY = geom.playTop !== undefined ? geom.playTop + 34 : geom.midY - 155;
 
     ctx.save();
 
@@ -328,9 +399,9 @@ export class CombatImpactManager {
       const mp = age / 120;
       ctx.globalAlpha = 1 - mp;
       ctx.fillStyle = mainCol;
-      drawDiamond(ctx, x0, geom.midY, 10 + mp * 18, false, true);
+      drawDiamond(ctx, x0, leadBolt.yStart, 10 + mp * 18, false, true);
       ctx.fillStyle = '#ffffff';
-      drawDiamond(ctx, x0, geom.midY, 6 * (1 - mp), true, false);
+      drawDiamond(ctx, x0, leadBolt.yStart, 6 * (1 - mp), true, false);
     }
 
     // 2. Staggered Multi-Bolt Arcing Prism Projectiles (0 -> ATTACK_FLIGHT_MS)
@@ -343,12 +414,9 @@ export class CombatImpactManager {
       // Gather slightly then whip hard into the target wall!
       const prog = Math.pow(u, 1.85);
 
-      const spread = spec.bolts > 1 ? ((b / (spec.bolts - 1)) - 0.5) * 2 : 0;
-      const yStart = geom.midY + spread * 46;
-      const yEnd = (b === 0 ? targetInY * 0.4 + geom.midY * 0.6 : geom.midY + spread * 54);
-      const arcLift = (b % 2 === 0 ? -1 : 1) * (44 + Math.abs(spread) * 48);
-      const ctrlX = geom.towerCenterX;
-      const ctrlY = (yStart + yEnd) / 2 + arcLift;
+      const { yStart, yEnd, ctrlX, ctrlY } = b === 0
+        ? leadBolt
+        : computeBoltTrajectory(ef.id, b, spec.bolts, x0, x1, geom);
 
       const evalPos = (tVal: number): [number, number] => {
         const inv = 1 - tVal;
@@ -390,7 +458,7 @@ export class CombatImpactManager {
     if (hitAge >= 0 && hitAge <= 460) {
       const hp = hitAge / 460;
       const inv = 1 - hp;
-      const impactY = geom.midY;
+      const impactY = leadBolt.yEnd;
       const dir = fromLeft ? 1 : -1;
 
       // Vertical armor-wall impact flare & angled shockwave bracket
@@ -434,7 +502,7 @@ export class CombatImpactManager {
       ctx.font = `900 ${ef.tier === 'overdrive' ? 16 : 13}px ${FONT_MONO}`;
       ctx.fillStyle = accentCol;
       const popX = x1 - dir * 24;
-      const popY = impactY - 18 - hp * 30;
+      const popY = Math.max(minImpactY + 14, impactY - 18 - hp * 30);
       ctx.fillText(`+${ef.amount} AP!`, popX, popY);
     }
 

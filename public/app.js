@@ -6325,6 +6325,38 @@ function detRand(seedA, seedB) {
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
 }
+function computeBoltTrajectory(efId, boltIndex, boltCount, x0, x1, geom) {
+  const halfSpan = geom.playH !== void 0 ? clamp8(geom.playH * 0.36, 90, 210) : 155;
+  const minY = geom.playTop !== void 0 ? geom.playTop + 34 : geom.midY - halfSpan;
+  const maxY = geom.playTop !== void 0 && geom.playH !== void 0 ? geom.playTop + geom.playH - 34 : geom.midY + halfSpan;
+  const basePolarity = efId % 2 === 0 ? 1 : -1;
+  const primarySide = detRand(efId, 911) < 0.25 ? -basePolarity : basePolarity;
+  const modeRand = detRand(efId, 977);
+  let side = primarySide;
+  if (boltIndex > 0) {
+    if (modeRand < 0.65) {
+      side = detRand(efId, boltIndex * 19 + 3) < 0.8 ? primarySide : -primarySide;
+    } else {
+      side = boltIndex % 2 === 0 ? primarySide : -primarySide;
+    }
+  }
+  const slotFrac = boltCount > 1 ? boltIndex / (boltCount - 1) : 0.5;
+  const startMag = clamp8((0.18 + slotFrac * 0.42 + detRand(efId, boltIndex * 17 + 5) * 0.32) * halfSpan, 24, halfSpan * 0.94);
+  const endMag = clamp8((0.2 + (1 - slotFrac) * 0.36 + detRand(efId, boltIndex * 17 + 7) * 0.36) * halfSpan, 26, halfSpan * 0.95);
+  const tilt = (detRand(efId, boltIndex * 17 + 9) - 0.5) * 0.22 * halfSpan;
+  const yStart = clamp8(geom.midY + side * startMag + tilt, minY, maxY);
+  const yEnd = clamp8(geom.midY + side * endMag - tilt * 0.5, minY, maxY);
+  const arcLift = side * (32 + detRand(efId, boltIndex * 17 + 11) * 0.44 * halfSpan);
+  const ctrlY = clamp8((yStart + yEnd) / 2 + arcLift, minY - 22, maxY + 22);
+  const ctrlX = x0 + (x1 - x0) * (0.4 + detRand(efId, boltIndex * 17 + 13) * 0.2);
+  return {
+    yStart,
+    yEnd,
+    ctrlX,
+    ctrlY,
+    band: side < 0 ? "upper" : "lower"
+  };
+}
 var CombatImpactManager = class {
   reset() {
   }
@@ -6496,17 +6528,18 @@ var CombatImpactManager = class {
     const fromLeft = ef.playerIndex === 0;
     const x0 = fromLeft ? geom.leftAttachX : geom.rightAttachX;
     const x1 = fromLeft ? geom.rightAttachX : geom.leftAttachX;
-    const targetInY = fromLeft ? geom.rightInY : geom.leftInY;
     const mainCol = fromLeft ? C2.blue1P : C2.red2P;
     const accentCol = ef.tier === "overdrive" ? C2.volt : "#ffffff";
+    const leadBolt = computeBoltTrajectory(ef.id, 0, spec.bolts, x0, x1, geom);
+    const minImpactY = geom.playTop !== void 0 ? geom.playTop + 34 : geom.midY - 155;
     ctx.save();
     if (age <= 120) {
       const mp = age / 120;
       ctx.globalAlpha = 1 - mp;
       ctx.fillStyle = mainCol;
-      drawDiamond(ctx, x0, geom.midY, 10 + mp * 18, false, true);
+      drawDiamond(ctx, x0, leadBolt.yStart, 10 + mp * 18, false, true);
       ctx.fillStyle = "#ffffff";
-      drawDiamond(ctx, x0, geom.midY, 6 * (1 - mp), true, false);
+      drawDiamond(ctx, x0, leadBolt.yStart, 6 * (1 - mp), true, false);
     }
     for (let b = 0; b < spec.bolts; b++) {
       const bDelay = b * spec.staggerMs;
@@ -6514,12 +6547,7 @@ var CombatImpactManager = class {
       if (bAge < 0 || bAge > ATTACK_FLIGHT_MS) continue;
       const u = clamp8(bAge / ATTACK_FLIGHT_MS, 0, 1);
       const prog = Math.pow(u, 1.85);
-      const spread = spec.bolts > 1 ? (b / (spec.bolts - 1) - 0.5) * 2 : 0;
-      const yStart = geom.midY + spread * 46;
-      const yEnd = b === 0 ? targetInY * 0.4 + geom.midY * 0.6 : geom.midY + spread * 54;
-      const arcLift = (b % 2 === 0 ? -1 : 1) * (44 + Math.abs(spread) * 48);
-      const ctrlX = geom.towerCenterX;
-      const ctrlY = (yStart + yEnd) / 2 + arcLift;
+      const { yStart, yEnd, ctrlX, ctrlY } = b === 0 ? leadBolt : computeBoltTrajectory(ef.id, b, spec.bolts, x0, x1, geom);
       const evalPos = (tVal) => {
         const inv = 1 - tVal;
         return [
@@ -6554,7 +6582,7 @@ var CombatImpactManager = class {
     if (hitAge >= 0 && hitAge <= 460) {
       const hp = hitAge / 460;
       const inv = 1 - hp;
-      const impactY = geom.midY;
+      const impactY = leadBolt.yEnd;
       const dir = fromLeft ? 1 : -1;
       if (hitAge <= 200) {
         const fp = hitAge / 200;
@@ -6589,7 +6617,7 @@ var CombatImpactManager = class {
       ctx.font = `900 ${ef.tier === "overdrive" ? 16 : 13}px ${FONT_MONO}`;
       ctx.fillStyle = accentCol;
       const popX = x1 - dir * 24;
-      const popY = impactY - 18 - hp * 30;
+      const popY = Math.max(minImpactY + 14, impactY - 18 - hp * 30);
       ctx.fillText(`+${ef.amount} AP!`, popX, popY);
     }
     ctx.restore();
@@ -7011,6 +7039,284 @@ var ProceduralAudioSynth = class {
   }
 };
 
+// src/web/page_transitions.ts
+var SCREEN_DEPTH = {
+  title: 0,
+  menu: 1,
+  multiplayer: 2,
+  singleplayer: 2,
+  settings: 2,
+  lobby: 3,
+  match: 4,
+  results: 5
+};
+var STAGGER_SELECTORS = {
+  title: ".title-top, .title-center, .title-foot",
+  menu: ".tree-header, .l3-blade",
+  multiplayer: ".tree-header, .tree-notice, .l3-runway",
+  singleplayer: ".tree-header, .l3-blade",
+  lobby: ".tree-header, .lobby-grid > .f1-panel",
+  settings: ".tree-header, .settings-nav, .settings-body",
+  match: ".match-toolbar, #battle-canvas",
+  results: ".results-hero, .res-card, .results-actions"
+};
+var navSeq = 0;
+var leavingTimerId = 0;
+var modalTokens = /* @__PURE__ */ new WeakMap();
+function prefersReducedMotion() {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+function cancelAnims(el) {
+  if (!el || typeof el.getAnimations !== "function") return;
+  for (const anim of el.getAnimations()) {
+    try {
+      anim.cancel();
+    } catch {
+    }
+  }
+}
+function focusPrimaryHeading(screenEl) {
+  const heading = screenEl.querySelector("h1, h2");
+  if (!heading) return;
+  if (!heading.hasAttribute("tabindex")) {
+    heading.setAttribute("tabindex", "-1");
+  }
+  try {
+    heading.focus({
+      preventScroll: true
+    });
+  } catch {
+  }
+}
+function transitionBetweenScreens(prevId, nextId, screenEls2, animate) {
+  const seq = ++navSeq;
+  if (leavingTimerId) {
+    window.clearTimeout(leavingTimerId);
+    leavingTimerId = 0;
+  }
+  const blade = document.getElementById("page-tx-blade");
+  if (blade) {
+    cancelAnims(blade);
+    blade.style.opacity = "0";
+  }
+  for (const [id, el] of Object.entries(screenEls2)) {
+    cancelAnims(el);
+    el.classList.remove("screen-tx-leaving");
+    if (id !== nextId && id !== prevId) {
+      el.classList.add("hidden");
+    }
+  }
+  const prevEl = screenEls2[prevId];
+  const nextEl = screenEls2[nextId];
+  nextEl.classList.remove("hidden");
+  const canAnimate = animate && prevId !== nextId && !prefersReducedMotion() && typeof nextEl.animate === "function";
+  if (!canAnimate) {
+    if (prevId !== nextId) {
+      prevEl.classList.add("hidden");
+    }
+    return;
+  }
+  const dir = SCREEN_DEPTH[nextId] >= SCREEN_DEPTH[prevId] ? 1 : -1;
+  prevEl.classList.remove("hidden");
+  prevEl.classList.add("screen-tx-leaving");
+  const leaveAnim = prevEl.animate([
+    {
+      opacity: 1,
+      translate: "0px 0px"
+    },
+    {
+      opacity: 0.08,
+      translate: `${dir > 0 ? -28 : 28}px 0px`
+    }
+  ], {
+    duration: 150,
+    easing: "cubic-bezier(0.4, 0, 1, 1)",
+    fill: "forwards"
+  });
+  leavingTimerId = window.setTimeout(() => {
+    if (seq !== navSeq) return;
+    leavingTimerId = 0;
+    try {
+      leaveAnim.cancel();
+    } catch {
+    }
+    prevEl.classList.remove("screen-tx-leaving");
+    prevEl.classList.add("hidden");
+  }, 152);
+  if (blade && typeof blade.animate === "function") {
+    const fromX = dir > 0 ? "-118%" : "118%";
+    const toX = dir > 0 ? "118%" : "-118%";
+    const bladeAnim = blade.animate([
+      {
+        transform: `skewX(-14deg) translateX(${fromX})`,
+        opacity: 1
+      },
+      {
+        transform: "skewX(-14deg) translateX(0%)",
+        opacity: 1,
+        offset: 0.44
+      },
+      {
+        transform: `skewX(-14deg) translateX(${toX})`,
+        opacity: 1,
+        offset: 0.94
+      },
+      {
+        transform: `skewX(-14deg) translateX(${toX})`,
+        opacity: 0
+      }
+    ], {
+      duration: 350,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      fill: "none"
+    });
+    bladeAnim.finished.catch(() => {
+    }).finally(() => {
+      if (seq === navSeq) blade.style.opacity = "0";
+    });
+  }
+  queueMicrotask(() => {
+    if (seq !== navSeq) return;
+    const selector = STAGGER_SELECTORS[nextId];
+    const items = Array.from(nextEl.querySelectorAll(selector));
+    items.forEach((el, idx) => {
+      cancelAnims(el);
+      el.animate([
+        {
+          opacity: 0,
+          translate: `${dir > 0 ? 26 : -26}px 0px`
+        },
+        {
+          opacity: 1,
+          translate: "0px 0px"
+        }
+      ], {
+        duration: 260,
+        delay: 90 + idx * 32,
+        easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+        fill: "backwards"
+      });
+    });
+    if (nextId !== "match") {
+      focusPrimaryHeading(nextEl);
+    }
+  });
+}
+function animateSettingsPaneSwitch(paneEl) {
+  if (prefersReducedMotion() || typeof paneEl.animate !== "function") return;
+  const rows = Array.from(paneEl.querySelectorAll(".st-row"));
+  rows.forEach((row, idx) => {
+    cancelAnims(row);
+    row.animate([
+      {
+        opacity: 0,
+        translate: "14px 0px"
+      },
+      {
+        opacity: 1,
+        translate: "0px 0px"
+      }
+    ], {
+      duration: 185,
+      delay: idx * 20,
+      easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+      fill: "backwards"
+    });
+  });
+}
+function animateModalOpenAfterLayout(modalEl) {
+  const tok = (modalTokens.get(modalEl) ?? 0) + 1;
+  modalTokens.set(modalEl, tok);
+  modalEl.removeAttribute("data-closing");
+  cancelAnims(modalEl);
+  const card = modalEl.querySelector(".modal-card");
+  cancelAnims(card);
+  if (prefersReducedMotion() || typeof modalEl.animate !== "function") return;
+  modalEl.animate([
+    {
+      opacity: 0
+    },
+    {
+      opacity: 1
+    }
+  ], {
+    duration: 180,
+    easing: "ease-out",
+    fill: "none"
+  });
+  if (card && typeof card.animate === "function") {
+    card.animate([
+      {
+        opacity: 0,
+        translate: "0px 16px",
+        scale: "0.95"
+      },
+      {
+        opacity: 1,
+        translate: "0px 0px",
+        scale: "1"
+      }
+    ], {
+      duration: 230,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      fill: "none"
+    });
+  }
+}
+function closeModalAnimated(modalEl, immediate = false) {
+  const tok = (modalTokens.get(modalEl) ?? 0) + 1;
+  modalTokens.set(modalEl, tok);
+  const card = modalEl.querySelector(".modal-card");
+  if (immediate || prefersReducedMotion() || modalEl.classList.contains("hidden") || typeof modalEl.animate !== "function") {
+    cancelAnims(modalEl);
+    cancelAnims(card);
+    modalEl.removeAttribute("data-closing");
+    modalEl.classList.add("hidden");
+    return;
+  }
+  modalEl.setAttribute("data-closing", "1");
+  cancelAnims(modalEl);
+  cancelAnims(card);
+  const bgAnim = modalEl.animate([
+    {
+      opacity: 1
+    },
+    {
+      opacity: 0
+    }
+  ], {
+    duration: 160,
+    easing: "ease-in",
+    fill: "forwards"
+  });
+  if (card && typeof card.animate === "function") {
+    card.animate([
+      {
+        opacity: 1,
+        translate: "0px 0px",
+        scale: "1"
+      },
+      {
+        opacity: 0,
+        translate: "0px 12px",
+        scale: "0.96"
+      }
+    ], {
+      duration: 160,
+      easing: "cubic-bezier(0.4, 0, 1, 1)",
+      fill: "forwards"
+    });
+  }
+  bgAnim.finished.catch(() => {
+  }).finally(() => {
+    if (modalTokens.get(modalEl) !== tok) return;
+    cancelAnims(modalEl);
+    cancelAnims(card);
+    modalEl.removeAttribute("data-closing");
+    modalEl.classList.add("hidden");
+  });
+}
+
 // src/web/calibration_modal.ts
 var BEAT_MS = 500;
 var OD8_WINDOWS = computeOsuManiaTimingWindows(8);
@@ -7224,6 +7530,7 @@ var CalibrationModal = class {
     this.isOpen = true;
     this.rootEl.classList.remove("hidden");
     this.resizeCanvas();
+    animateModalOpenAfterLayout(this.rootEl);
     this.resetStats();
     this.syncUI();
     this.startMetronome();
@@ -7238,7 +7545,7 @@ var CalibrationModal = class {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
     }
-    this.rootEl.classList.add("hidden");
+    closeModalAnimated(this.rootEl);
     this.callbacks.onClose?.();
   }
   isModalOpen() {
@@ -8406,7 +8713,9 @@ var BattleRenderer = class {
       towerCenterX: w / 2,
       midY: playTop + playH * 0.48,
       leftInY: inY + 14,
-      rightInY: inY + 14
+      rightInY: inY + 14,
+      playTop,
+      playH
     }, opts.locale);
     if (snapshot.timeMs < 0) {
       const targetX = isLeftYou ? lx : rx;
@@ -8672,7 +8981,9 @@ var BattleRenderer = class {
       towerCenterX: (highwayX + highwayW + oppAreaX) / 2,
       midY: playTop + playH * 0.48,
       leftInY: playTop + 34,
-      rightInY: playTop + 34
+      rightInY: playTop + 34,
+      playTop,
+      playH
     }, opts.locale);
     if (snapshot.timeMs < 0) {
       this.drawCountdownOverlay(snapshot, highwayX, playTop, highwayW, playH, opts, youCol);
@@ -9269,6 +9580,7 @@ var ScrollSpeedModal = class {
     this.previewOriginPerfMs = performance.now();
     this.rootEl.classList.remove("hidden");
     this.resizeCanvas();
+    animateModalOpenAfterLayout(this.rootEl);
     this.syncUI();
     this.rafId = requestAnimationFrame(this.renderLoop);
   }
@@ -9291,7 +9603,7 @@ var ScrollSpeedModal = class {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
     }
-    this.rootEl.classList.add("hidden");
+    closeModalAnimated(this.rootEl);
     this.callbacks.onClose?.();
   }
   isModalOpen() {
@@ -9707,11 +10019,10 @@ function drawTitleBackdropFrame(ts) {
     titleRafId = requestAnimationFrame(drawTitleBackdropFrame);
   }
 }
-function showScreen(name, updateHash = true) {
+function showScreen(name, updateHash = true, animate = true) {
+  const prev = currentScreen;
   currentScreen = name;
-  for (const [id, el] of Object.entries(screenEls)) {
-    el.classList.toggle("hidden", id !== name);
-  }
+  transitionBetweenScreens(prev, name, screenEls, animate);
   const washMode = name === "lobby" || name === "results" ? "faction" : name === "title" ? "subtle" : "none";
   appEl.setAttribute("data-wash", washMode);
   if (updateHash && window.location.hash !== HASH_BY_SCREEN[name]) {
@@ -10056,9 +10367,15 @@ function bindTreeAndControls() {
         b.classList.toggle("active", active);
         b.setAttribute("aria-selected", String(active));
       });
+      let activePane = null;
       document.querySelectorAll("[data-st-pane]").forEach((pane) => {
-        pane.classList.toggle("hidden", pane.dataset.stPane !== targetTab);
+        const isTarget = pane.dataset.stPane === targetTab;
+        pane.classList.toggle("hidden", !isTarget);
+        if (isTarget) activePane = pane;
       });
+      if (activePane) {
+        animateSettingsPaneSwitch(activePane);
+      }
     });
   });
   document.querySelectorAll("[data-set-side]").forEach((btn) => {
@@ -10369,7 +10686,7 @@ async function launchEngineWithConfig(params) {
   lastSeenEffectId = 0;
   playedHitsoundIds.clear();
   showScreen("match");
-  pauseModal.classList.add("hidden");
+  closeModalAnimated(pauseModal, true);
   syncToolbarLabels();
   if (!renderer) {
     const canvas = document.getElementById("battle-canvas");
@@ -10552,11 +10869,12 @@ function togglePause() {
   if (!clock || !activeSongBuffer || !activeEngine || activeEngine.isFinished()) return;
   if (clock.isPaused()) {
     clock.resume(activeSongBuffer);
-    pauseModal.classList.add("hidden");
+    closeModalAnimated(pauseModal);
     inputManager?.setEnabled(!replayPlaybackEvents);
   } else {
     clock.pause();
     pauseModal.classList.remove("hidden");
+    animateModalOpenAfterLayout(pauseModal);
     inputManager?.setEnabled(false);
   }
 }
@@ -10755,7 +11073,7 @@ function init() {
   document.getElementById("btn-back-lobby")?.addEventListener("click", () => showScreen("lobby"));
   const initialHashScreen = screenFromHash(window.location.hash);
   const safeInitial = initialHashScreen && initialHashScreen !== "match" && initialHashScreen !== "results" ? initialHashScreen : "title";
-  showScreen(safeInitial);
+  showScreen(safeInitial, true, false);
   restorePersistedOszPacks();
 }
 init();

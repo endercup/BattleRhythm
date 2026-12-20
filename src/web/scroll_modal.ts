@@ -8,6 +8,10 @@ import type { AudioClock } from './audio_clock.ts';
 import type { ProceduralAudioSynth } from './audio_synth.ts';
 import { type Locale, t } from './i18n.ts';
 import {
+  animateModalOpenAfterLayout,
+  closeModalAnimated,
+} from './page_transitions.ts';
+import {
   MASTER_THEME_TOKENS,
   type NoteSkinId,
   type PlayerSide,
@@ -400,6 +404,7 @@ export class ScrollSpeedModal {
 
     this.rootEl.classList.remove('hidden');
     this.resizeCanvas();
+    animateModalOpenAfterLayout(this.rootEl);
     this.syncUI();
     this.rafId = requestAnimationFrame(this.renderLoop);
   }
@@ -413,7 +418,7 @@ export class ScrollSpeedModal {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
     }
-    this.rootEl.classList.add('hidden');
+    closeModalAnimated(this.rootEl);
     this.callbacks.onClose?.();
   }
 

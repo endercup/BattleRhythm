@@ -1619,4 +1619,58 @@ select {
   .faction-dom-wash {
     transition: none !important;
   }
+
+  .page-tx-blade {
+    display: none !important;
+  }
+}
+
+/* ============================================================================
+   NON-INTRUSIVE PAGE-TO-PAGE & MODAL TRANSITION OVERLAYS
+   ============================================================================ */
+.page-tx-overlay {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+}
+
+.page-tx-blade {
+  position: absolute;
+  top: -12%;
+  bottom: -12%;
+  left: -24%;
+  width: 148%;
+  opacity: 0;
+  transform: skewX(-14deg) translateX(-120%);
+  background: linear-gradient(
+    90deg,
+    #d4ff33 0%,
+    #d4ff33 1.3%,
+    #101724 1.55%,
+    #080b0f 50%,
+    #101724 98.45%,
+    #d4ff33 98.7%,
+    #d4ff33 100%
+  );
+  will-change: transform, opacity;
+}
+
+.screen-tx-leaving {
+  position: fixed !important;
+  inset: 0;
+  z-index: 3 !important;
+  pointer-events: none !important;
+  overflow: hidden;
+  background: var(--br-bg, #080b0f);
+}
+
+.modal[data-closing] {
+  pointer-events: none;
+}
+
+.screen h1:focus,
+.screen h2:focus {
+  outline: none;
 }

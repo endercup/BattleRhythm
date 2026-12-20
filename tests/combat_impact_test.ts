@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import type { CombatEffect } from '../src/core/types.ts';
-import { ATTACK_FLIGHT_MS, CombatImpactManager } from '../src/web/combat_impact.ts';
+import {
+  ATTACK_FLIGHT_MS,
+  CombatImpactManager,
+  computeBoltTrajectory,
+} from '../src/web/combat_impact.ts';
 
 Deno.test('combat_impact: launch recoil precedes flight and ka-la impact triggers knockback + shake at +210ms', () => {
   const mgr = new CombatImpactManager();
@@ -59,4 +63,39 @@ Deno.test('combat_impact: intensityPct = 0 cleanly disables shake and board knoc
   assert.equal(kin.offsetY, 0);
   assert.equal(shake.x, 0);
   assert.equal(shake.y, 0);
+});
+
+Deno.test('combat_impact: attack bolt trajectories deterministically randomize across upper and lower zones', () => {
+  const geom = {
+    leftAttachX: 360,
+    rightAttachX: 640,
+    towerCenterX: 500,
+    midY: 320,
+    leftInY: 160,
+    rightInY: 160,
+    playTop: 60,
+    playH: 540,
+  };
+
+  let upperCount = 0;
+  let lowerCount = 0;
+  const uniqueYEnds = new Set<number>();
+
+  for (let efId = 1; efId <= 16; efId++) {
+    const boltCount = efId % 3 === 0 ? 6 : efId % 2 === 0 ? 4 : 2;
+    for (let b = 0; b < boltCount; b++) {
+      const traj = computeBoltTrajectory(efId, b, boltCount, geom.leftAttachX, geom.rightAttachX, geom);
+      // Determinism check (replay/pause safe)
+      const again = computeBoltTrajectory(efId, b, boltCount, geom.leftAttachX, geom.rightAttachX, geom);
+      assert.deepEqual(traj, again);
+
+      if (traj.yEnd < geom.midY - 30 && traj.ctrlY < geom.midY - 40) upperCount++;
+      if (traj.yEnd > geom.midY + 30 && traj.ctrlY > geom.midY + 40) lowerCount++;
+      uniqueYEnds.add(Math.round(traj.yEnd));
+    }
+  }
+
+  assert.ok(upperCount >= 12, `Expected substantial upper-band bolts, got ${upperCount}`);
+  assert.ok(lowerCount >= 12, `Expected substantial lower-band bolts, got ${lowerCount}`);
+  assert.ok(uniqueYEnds.size >= 24, `Expected randomized landing heights, got ${uniqueYEnds.size} unique`);
 });
