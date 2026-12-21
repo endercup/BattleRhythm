@@ -17,3 +17,17 @@ After completing any requested code, configuration, or documentation change in t
    - Never force-push (`git push --force`) or rewrite published history on `main` unless explicitly asked by the user.
    - Do not auto-commit/push broken or half-finished work when blocked.
    - If `git push` fails (authentication, network, or remote conflict), report the exact error clearly to the user instead of suppressing or bypassing it.
+
+## Version Release Push & GitHub Pages Deployment (`推送版本號更新`)
+
+Whenever the user asks to **「推送版本號更新」** (or otherwise requests a versioned release push), perform **both** the `main` release push **and** a live GitHub Pages website update (`https://endercup.github.io/BattleRhythm/`):
+
+1. **Verify & build on `main`**:
+   - Run `deno task check`, `deno task test`, and `deno task build` so `public/app.js` is freshly bundled and all checks pass.
+   - Commit and push `main` (and push any release tag, e.g., `git push origin main --tags`, if a tag was created).
+2. **Deploy `public/` to `gh-pages`**:
+   - Publish only the tracked static files from `public/` (e.g., `index.html`, `style.css`, `app.js`, excluding OS metadata such as `.DS_Store`) along with an empty `.nojekyll` file at the root of the `gh-pages` branch, using isolated git plumbing (`GIT_INDEX_FILE` + `git write-tree` + `git commit-tree -p refs/heads/gh-pages` + `git update-ref refs/heads/gh-pages`) so `main`'s working tree is never switched or dirtied.
+   - Push `gh-pages` to `origin` (`git push origin gh-pages`).
+3. **Verify live deployment**:
+   - Wait for the `pages-build-deployment` run matching the new `gh-pages` commit SHA to finish with `success` (`gh run watch <run-id> --exit-status`).
+   - Confirm `https://endercup.github.io/BattleRhythm/` returns HTTP `200` and that live `index.html`, `style.css`, and `app.js` match local `public/` SHA-256 hashes.
