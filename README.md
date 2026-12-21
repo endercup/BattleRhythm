@@ -1,4 +1,4 @@
-# BattleRhythm — 4K Mania × Junk Battle (`v0.1.8.0`)
+# BattleRhythm — 4K Mania × Junk Battle (`v0.1.8.1`)
 
 A competitive 1v1 4K Mania rhythm-battle game combining classic vertical-scroll rhythm performance with Tetris-inspired attack resource building, garbage queue cancellation, counter-charging, and musical Junk bursts.
 
@@ -8,7 +8,7 @@ A competitive 1v1 4K Mania rhythm-battle game combining classic vertical-scroll 
 
 ---
 
-## Features Implemented (`v0.1.8.0`)
+## Features Implemented (`v0.1.8.1`)
 
 - **Master Volume Control & Fine-Grained Multi-Channel Volume Mixer Modal**:
   - Dedicated Web Audio multi-bus mixer (`src/web/audio_mixer.ts`, `src/web/volume_modal.ts`) routing **Music (BGM)**, **Hitsounds**, **Combat SFX**, and **Metronome (Calibration)** through independent gain buses into a **Master** bus with perceptual volume scaling (`p^1.5`) and click-free real-time transitions.
@@ -63,7 +63,7 @@ deno task dev
 # 2. Run TypeScript strict type-checking across client, server, sim, and tests
 deno task check
 
-# 3. Run unit & integration tests (40/40 passing)
+# 3. Run unit & integration tests (42/42 passing)
 deno task test
 
 # 4. Run the 216-match headless balance simulator
@@ -88,10 +88,10 @@ deno task build
 
 BattleRhythm is a solo, non-commercial **Web-first** project heading toward a public Web `v1.0.0` release (followed by a Desktop client in `v1.1.0+`). Throughout development and closed testing, an abstracted `CatalogProvider` (`catalog.json`) simulates the official song pool using local/private `.osz` packs before swapping in 100% legally cleared tracks right before public launch.
 
-- [ROADMAP.md](ROADMAP.md) — Full milestone-based launch roadmap (`v0.1.8.0` → Web `v1.0.0` → Desktop `v1.1.0+`)
+- [ROADMAP.md](ROADMAP.md) — Full milestone-based launch roadmap (`v0.1.8.1` → Web `v1.0.0` → Desktop `v1.1.0+`)
 - [DESIGN.md](DESIGN.md) — Finalized Chrono-Prism Tactical UI design system (`F1` / `N1` / `V3` / `L3` / Red-Blue factions & fine-tuning tokens)
 - [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) — Tree-based UI page architecture, locked Coming Soon rules & phased unlock plan
-- [DEVLOG.md](DEVLOG.md) — Versioned changelog (`v0.0.0.0` → `v0.1.8.0`)
+- [DEVLOG.md](DEVLOG.md) — Versioned changelog (`v0.0.0.0` → `v0.1.8.1`)
 - [GAME_DESIGN.md](GAME_DESIGN.md) — Gameplay loop, dynamic OD judgement, combat economy & scoring rules
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Headless core / browser separation, timing pipeline & multiplayer architecture
 - [BALANCE.md](BALANCE.md) — Mathematical formulas, constants & latest 216-match simulation report
@@ -110,7 +110,7 @@ BattleRhythm/
 ├── DESIGN.md                    # Chrono-Prism Tactical UI design system & token specification
 ├── ROADMAP.md                   # Web v1.0.0 & Desktop v1.1.0+ launch roadmap
 ├── UI_ARCHITECTURE.md           # Tree-based UI page architecture & phased unlock plan
-├── DEVLOG.md                    # Versioned changelog (v0.0.0.0 -> v0.1.8.0)
+├── DEVLOG.md                    # Versioned changelog (v0.0.0.0 -> v0.1.8.1)
 ├── GAME_DESIGN.md               # Core mechanics, dynamic OD timing & scoring specification
 ├── ARCHITECTURE.md              # Technical architecture & module map
 ├── BALANCE.md                   # Balance constants, math proofs & 216-match simulation report

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { drawAtomicReceptors } from '../src/web/atomic_painters.ts';
+import { type Locale, t } from '../src/web/i18n.ts';
 import {
   DEFAULT_FIRE_KEY,
   DEFAULT_KEYBIND_CONFIG,
@@ -211,4 +213,80 @@ Deno.test('keybinds: formatting, lane lookup, and equality helpers work cleanly'
 
   assert.equal(keybindsEqual(zx, ['KeyZ', 'KeyX', 'Period', 'Slash']), true);
   assert.equal(keybindsEqual(zx, DEFAULT_LANE_KEYBINDS), false);
+});
+
+Deno.test('keybinds: drawAtomicReceptors renders custom key labels instead of default D/F/J/K', () => {
+  function captureLabels(
+    keyLabels: readonly string[] | undefined,
+    opts?: { isMini?: boolean; showKeycaps?: boolean },
+  ): Array<{ text: string; font: string }> {
+    const drawn: Array<{ text: string; font: string }> = [];
+    const mockCtx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      font: '',
+      textAlign: 'left',
+      save() {},
+      restore() {},
+      fillRect() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      quadraticCurveTo() {},
+      closePath() {},
+      fill() {},
+      stroke() {},
+      fillText(text: string) {
+        drawn.push({ text, font: mockCtx.font });
+      },
+    };
+
+    drawAtomicReceptors(
+      mockCtx as unknown as CanvasRenderingContext2D,
+      'n1_prism',
+      0,
+      70,
+      400,
+      16,
+      [false, false, false, false],
+      '#38bdf8',
+      opts?.isMini ?? false,
+      false,
+      opts?.showKeycaps ?? true,
+      4,
+      keyLabels,
+    );
+    return drawn;
+  }
+
+  // Default fallback when omitted
+  assert.deepEqual(
+    captureLabels(undefined).map((d) => d.text),
+    ['D', 'F', 'J', 'K'],
+  );
+
+  // Custom letters replace D/F/J/K completely
+  const custom = captureLabels(getLaneKeyLabels(['KeyQ', 'KeyW', 'KeyO', 'KeyP']));
+  assert.deepEqual(custom.map((d) => d.text), ['Q', 'W', 'O', 'P']);
+  assert.ok(custom.every((d) => d.font.includes('11px')));
+
+  // Multi-character labels (e.g. SPACE) use compact 9px font
+  const mixed = captureLabels(getLaneKeyLabels(['ShiftLeft', 'Numpad1', 'Space', 'ArrowRight']));
+  assert.deepEqual(mixed.map((d) => d.text), ['L⇧', 'N1', 'SPACE', '→']);
+  assert.ok(mixed[2].font.includes('9px'));
+
+  // Rival / mini highway suppresses keycaps
+  assert.deepEqual(captureLabels(['Q', 'W', 'O', 'P'], { showKeycaps: false }), []);
+  assert.deepEqual(captureLabels(['Q', 'W', 'O', 'P'], { isMini: true }), []);
+});
+
+Deno.test('keybinds: hud_countdown_hint interpolates custom lane and attack keys across all locales', () => {
+  const locales: Locale[] = ['en', 'zh-TW', 'zh-CN'];
+  for (const loc of locales) {
+    const hint = t(loc, 'hud_countdown_hint', { lanes: 'Q  W  O  P', fire: 'B' });
+    assert.ok(hint.includes('Q  W  O  P'), `${loc} countdown hint missing custom lanes: ${hint}`);
+    assert.ok(hint.includes('B'), `${loc} countdown hint missing custom fire key: ${hint}`);
+    assert.ok(!hint.includes('SPACE'), `${loc} countdown hint should not contain SPACE: ${hint}`);
+  }
 });

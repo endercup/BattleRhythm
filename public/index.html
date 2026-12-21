@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BattleRhythm — 4K Mania × Junk Battle</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=0.1.8.1" />
 </head>
 <body>
   <div id="app" data-player-side="left" data-wash="subtle">
@@ -31,7 +31,7 @@
         <header class="title-top">
           <div class="brand-badges">
             <span class="brand-tag" data-i18n="brand_tag">4K MANIA × JUNK BATTLE</span>
-            <span class="version-pill">v0.1.8.0 · MASTER UI</span>
+            <span class="version-pill">v0.1.8.1 · MASTER UI</span>
           </div>
           <div class="lang-switcher" role="group" aria-label="Language" data-stop-title="1">
             <button type="button" class="lang-btn" data-lang="en">EN</button>
@@ -434,8 +434,8 @@
                 <strong data-i18n="opt_fire">Attack Dispatch Mode</strong>
               </div>
               <select id="opt-fire">
-                <option value="manual" selected data-i18n="fire_manual">Manual (Space)</option>
-                <option value="hybrid" data-i18n="fire_hybrid">Hybrid (Auto-Cancel + Space)</option>
+                <option value="manual" selected data-i18n="fire_manual">Manual (Attack Key)</option>
+                <option value="hybrid" data-i18n="fire_hybrid">Hybrid (Auto-Cancel + Manual)</option>
                 <option value="auto_phrase" data-i18n="fire_auto_phrase">Auto 4-Bar Phrase</option>
               </select>
             </div>
@@ -1057,6 +1057,6 @@
       </div>
     </dialog>
   </div>
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=0.1.8.1"></script>
 </body>
 </html>

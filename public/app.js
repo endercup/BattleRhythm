@@ -11800,6 +11800,7 @@ function syncVisualControls() {
   const devChk = document.getElementById("opt-dev-mode");
   if (devChk) devChk.checked = settings.devMode;
   syncToolbarLabels();
+  renderPausedMatchFrameIfActive();
 }
 function setPlayerSide(side) {
   settings.visual.playerSide = side;
@@ -11825,6 +11826,7 @@ function setLocale(locale) {
   volumeModal?.syncUI();
   activeMatchBanner = computeMatchBannerText();
   debugPanel?.setLocale(locale);
+  renderPausedMatchFrameIfActive();
   if (lastMatchResult && currentScreen === "results") {
     renderResultsBody(lastMatchResult);
   }
@@ -12398,10 +12400,14 @@ async function launchEngineWithConfig(params) {
   if (!renderer) {
     const canvas = document.getElementById("battle-canvas");
     renderer = new BattleRenderer(canvas);
-    window.addEventListener("resize", () => renderer?.resize());
+    window.addEventListener("resize", () => {
+      renderer?.resize();
+      renderPausedMatchFrameIfActive();
+    });
   }
   renderer.resetEffects();
   renderer.resize();
+  renderMatchSnapshot(activeEngine.getSnapshot());
   if (!debugPanel) {
     debugPanel = new DebugPanel(screenEls.match, settings.locale, {
       onInjectBurst: (amt) => {
@@ -12453,6 +12459,7 @@ function setHitEffectStyle(style) {
   if (debugPanel && activeEngine) {
     debugPanel.syncConfig(activeConfig, activeEngine.getSnapshot().players[activeMatchPlayerIndex].isBot, settings.hitEffectStyle, settings.hitsoundEnabled);
   }
+  renderPausedMatchFrameIfActive();
 }
 function syncScrollSummary() {
   const ms = Math.round(settings.scrollApproachMs);
@@ -12561,6 +12568,26 @@ function toggleHitsound(forced) {
   const nextEnabled = forced ?? !settings.hitsoundEnabled;
   applyVolumeSettings(toggleChannelMute(settings.volume, "hitsound", !nextEnabled));
 }
+function renderMatchSnapshot(snapshot) {
+  if (!renderer) return;
+  renderer.render(snapshot, {
+    scrollApproachMs: settings.scrollApproachMs,
+    upscroll: settings.upscroll,
+    showHitErrorMs: true,
+    matchBanner: activeMatchBanner,
+    locale: settings.locale,
+    hitEffectStyle: settings.hitEffectStyle,
+    backgroundImage: activeBackgroundImage,
+    visualTuning: settings.visual,
+    interactiveYou: !settings.watchMode && !replayPlaybackEvents,
+    keyLabels: getLaneKeyLabels(settings.keybinds),
+    fireKeyLabel: formatKeyCodeLabel(settings.fireKey)
+  });
+}
+function renderPausedMatchFrameIfActive() {
+  if (!activeEngine || !renderer || !clock?.isPaused()) return;
+  renderMatchSnapshot(activeEngine.getSnapshot());
+}
 function gameLoop() {
   if (!activeEngine || !clock || !renderer) return;
   if (!clock.isPaused()) {
@@ -12609,19 +12636,7 @@ function gameLoop() {
         }
       }
     }
-    renderer.render(snapshot, {
-      scrollApproachMs: settings.scrollApproachMs,
-      upscroll: settings.upscroll,
-      showHitErrorMs: true,
-      matchBanner: activeMatchBanner,
-      locale: settings.locale,
-      hitEffectStyle: settings.hitEffectStyle,
-      backgroundImage: activeBackgroundImage,
-      visualTuning: settings.visual,
-      interactiveYou: !settings.watchMode && !replayPlaybackEvents,
-      keyLabels: getLaneKeyLabels(settings.keybinds),
-      fireKeyLabel: formatKeyCodeLabel(settings.fireKey)
-    });
+    renderMatchSnapshot(snapshot);
     debugPanel?.update(snapshot, activeConfig);
     if (snapshot.finished && snapshot.result) {
       if (!replayPlaybackEvents) {
@@ -12772,12 +12787,14 @@ function init() {
       if (activeEngine) activeEngine.config.scrollApproachMs = nextMs;
       savePrefs(settings);
       syncScrollSummary();
+      renderPausedMatchFrameIfActive();
     },
     onToggleUpscroll: (upscroll) => {
       settings.upscroll = upscroll;
       const upscrollChk = document.getElementById("opt-upscroll");
       if (upscrollChk) upscrollChk.checked = upscroll;
       savePrefs(settings);
+      renderPausedMatchFrameIfActive();
     }
   });
   const keybindsEl = document.getElementById("keybinds-modal");
@@ -12798,6 +12815,7 @@ function init() {
       syncKeybindsSummary();
       scrollModal?.syncUI();
       calibrationModal?.syncUI();
+      renderPausedMatchFrameIfActive();
     }
   });
   const volumeEl = document.getElementById("volume-modal");

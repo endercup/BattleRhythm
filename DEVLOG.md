@@ -13,7 +13,26 @@
 
 ---
 
-## `v0.1.8.0` — 2026-12-21（目前版本）
+## `v0.1.8.1` — 2026-12-21（目前版本）
+**主題：修正對戰中暫停修改自訂按鍵時軌道按鍵字母未即時重繪問題與靜態資源快取版本化**
+
+### 主要變更
+1. **對戰畫面即時重繪（含暫停中修改自訂按鍵）**（[main.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/main.ts)）
+   - 抽出共用 `renderMatchSnapshot()` 與 `renderPausedMatchFrameIfActive()`：在對戰暫停選單開啟「自訂按鍵」修改 4K 軌道鍵或攻擊鍵（以及調整下落速度、Upscroll、打擊特效、語系、視覺參數或視窗縮放）時，立即重繪暫停中的對戰畫布，使判定槽 4 軌按鍵字母、倒數提示與 `[ATTACK]` 攻防鍵提示零延遲同步更新。
+   - 開戰初始化 `launchEngineWithConfig()` 於畫布尺寸就緒後同步渲染首幀，確保轉場揭露即顯示最新自訂按鍵字母。
+2. **GitHub Pages 靜態資源版本參數防舊快取**（[index.html](file:///Users/hkg/Documents/BattleRhythm/public/index.html)）
+   - 為 `style.css?v=0.1.8.1` 與 `app.js?v=0.1.8.1` 加上版本查詢參數，避免 GitHub Pages `max-age=600` 瀏覽器快取導致跨版本更新仍載入舊版 `app.js`。
+3. **補齊判定槽按鍵渲染單元測試**（[keybinds_test.ts](file:///Users/hkg/Documents/BattleRhythm/tests/keybinds_test.ts)）
+   - 新增 `drawAtomicReceptors` 畫布渲染測試與三語倒數提示插值測試，鎖定自訂按鍵字母與多字元字級縮放行為不迴歸。
+
+### 驗證結果
+- `deno task check`：0 錯誤
+- `deno task test`：**42 passed / 0 failed**
+- `deno task build`：`public/app.js` 同步重建完成
+
+---
+
+## `v0.1.8.0` — 2026-12-21
 **主題：主音量設定控制與多聲道細部音量混音彈窗（Web Audio 獨立匯流排、各聲道試聽、混音預設與持久化）**
 
 ### 主要變更
