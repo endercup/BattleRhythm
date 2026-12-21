@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BattleRhythm — 4K Mania × Junk Battle</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app" data-player-side="left" data-wash="subtle">
+    <!-- Left-Blue (1P) & Right-Red (2P) Ambient Edge Gradient Wash Layer -->
+    <div id="faction-dom-wash" class="faction-dom-wash" aria-hidden="true">
+      <div class="faction-wash-left"></div>
+      <div class="faction-wash-right"></div>
+      <div class="faction-rail-left"></div>
+      <div class="faction-rail-right"></div>
+    </div>
+
+    <!-- Non-intrusive Page-to-Page Transition Overlays (2.4x T1 Blade + 4.0x T4 Battle Split Shutter) -->
+    <div id="page-tx-overlay" class="page-tx-overlay" aria-hidden="true">
+      <div id="page-tx-blade" class="page-tx-blade"></div>
+      <div id="page-tx-shutter-l" class="page-tx-shutter-l"></div>
+      <div id="page-tx-shutter-r" class="page-tx-shutter-r"></div>
+      <div id="page-tx-shutter-seam" class="page-tx-shutter-seam"></div>
+    </div>
+
+    <!-- [0] TITLE SCREEN (#/title) -->
+    <section id="title-screen" class="screen title-screen">
+      <canvas id="title-bg-canvas" class="title-bg-canvas" aria-hidden="true"></canvas>
+      <div class="title-inner">
+        <header class="title-top">
+          <div class="brand-badges">
+            <span class="brand-tag" data-i18n="brand_tag">4K MANIA × JUNK BATTLE</span>
+            <span class="version-pill">v0.1.7.0 · MASTER UI</span>
+          </div>
+          <div class="lang-switcher" role="group" aria-label="Language" data-stop-title="1">
+            <button type="button" class="lang-btn" data-lang="en">EN</button>
+            <button type="button" class="lang-btn" data-lang="zh-TW">繁中</button>
+            <button type="button" class="lang-btn" data-lang="zh-CN">简中</button>
+          </div>
+        </header>
+
+        <div class="title-center">
+          <h1 class="title-logo">BATTLE<span class="volt-text">RHYTHM</span></h1>
+          <div class="title-sectors">
+            <span class="sector-blue" data-i18n="title_blue_sector">1P BLUE SECTOR</span>
+            <span class="sector-slash">///</span>
+            <span class="sector-red" data-i18n="title_red_sector">2P RED SECTOR</span>
+          </div>
+          <p class="title-subtitle" data-i18n="hero_subtitle">
+            Play the chart. Charge AP with rhythmic Perfects. Cancel incoming garbage or unleash musical Junk spikes onto your rival's highway.
+          </p>
+          <div class="title-cta-wrap">
+            <button type="button" id="btn-title-enter" class="primary-btn title-enter-btn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+              <span data-i18n="title_enter_prompt">Click Anywhere or Press Enter to Continue</span>
+            </button>
+            <div class="title-audio-hint" data-i18n="title_audio_hint">First interaction unlocks low-latency Web Audio</div>
+          </div>
+        </div>
+
+        <footer class="title-foot">
+          <span class="mono-meta">F1 AEGIS PRISM × N1 CRYSTAL × V3 CLASH</span>
+          <span class="mono-meta">D · F · J · K + SPACE</span>
+        </footer>
+      </div>
+    </section>
+
+    <!-- [1] MAIN MENU — L3 KINETIC SPLIT-BLADE (#/menu) -->
+    <section id="main-menu-screen" class="screen tree-screen hidden">
+      <header class="tree-header">
+        <div class="tree-header-left">
+          <button type="button" class="ghost-btn nav-back-btn" data-nav="title">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+            <span data-i18n="nav_back_title">Title Screen</span>
+          </button>
+          <h2 data-i18n="menu_heading">Main Menu</h2>
+        </div>
+        <div class="tree-header-right">
+          <div class="lang-switcher" role="group" aria-label="Language">
+            <button type="button" class="lang-btn" data-lang="en">EN</button>
+            <button type="button" class="lang-btn" data-lang="zh-TW">繁中</button>
+            <button type="button" class="lang-btn" data-lang="zh-CN">简中</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="l3-blade-wrap">
+        <button type="button" class="l3-blade" data-nav="multiplayer">
+          <div class="l3-blade-content">
+            <div class="blade-top-row">
+              <span class="mono-tag text-blue">01 // NETWORK</span>
+              <span class="badge-chip" data-i18n="badge_coming_soon">Coming Soon</span>
+            </div>
+            <h3 class="blade-title">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 19.5a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9.5" r="2.5"/><path d="M17.5 14.5a4.5 4.5 0 0 1 4 4.5"/></svg>
+              <span data-i18n="menu_mp_title">Multiplayer</span>
+            </h3>
+            <p class="blade-desc" data-i18n="menu_mp_desc">Inspect the online battle tree: Free Battle (BO1), Ranked (BO3), and Private Rooms.</p>
+          </div>
+          <div class="l3-blade-content blade-foot">
+            <span class="blade-cta volt-text" data-i18n="menu_mp_cta">OPEN BRANCH</span>
+          </div>
+        </button>
+
+        <button type="button" class="l3-blade l3-blade-volt" data-nav="singleplayer">
+          <div class="l3-blade-content">
+            <div class="blade-top-row">
+              <span class="mono-tag">02 // CORE ARENA</span>
+              <span class="badge-chip badge-dark" data-i18n="badge_playable">PLAYABLE NOW</span>
+            </div>
+            <h3 class="blade-title blade-title-lg">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18V6"/><path d="M9 18v-9"/><path d="M14 18V4"/><path d="M19 18v-6"/></svg>
+              <span data-i18n="menu_sp_title">Single Player</span>
+            </h3>
+            <p class="blade-desc" data-i18n="menu_sp_desc">Launch Simulated Battle (1v1 vs AI Bot, .osz import, V3 Red/Blue Clash Stage).</p>
+          </div>
+          <div class="l3-blade-content blade-foot">
+            <span class="blade-cta" data-i18n="menu_sp_cta">ENTER SINGLE PLAYER</span>
+          </div>
+        </button>
+
+        <button type="button" class="l3-blade" data-nav="settings">
+          <div class="l3-blade-content">
+            <div class="blade-top-row">
+              <span class="mono-tag text-red">03 // SYSTEM</span>
+              <span class="badge-chip">6 CATS</span>
+            </div>
+            <h3 class="blade-title">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
+              <span data-i18n="menu_settings_title">Settings</span>
+            </h3>
+            <p class="blade-desc" data-i18n="menu_settings_desc">Configure Scroll Speed, Delay Calibration, Visual Fine-Tuning, Language & Dev Sandbox.</p>
+          </div>
+          <div class="l3-blade-content blade-foot">
+            <span class="blade-cta volt-text" data-i18n="menu_settings_cta">CONFIGURE</span>
+          </div>
+        </button>
+      </div>
+    </section>
+
+    <!-- [1.1] MULTIPLAYER (#/multiplayer — All 3 Sub-Modes Grayed & Locked) -->
+    <section id="multiplayer-screen" class="screen tree-screen hidden">
+      <header class="tree-header">
+        <div class="tree-header-left">
+          <button type="button" class="ghost-btn nav-back-btn" data-nav="menu">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+            <span data-i18n="nav_back">Back</span>
+          </button>
+          <h2 data-i18n="mp_heading">Multiplayer</h2>
+        </div>
+        <div class="lang-switcher" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" data-lang="en">EN</button>
+          <button type="button" class="lang-btn" data-lang="zh-TW">繁中</button>
+          <button type="button" class="lang-btn" data-lang="zh-CN">简中</button>
+        </div>
+      </header>
+
+      <div class="tree-content-narrow">
+        <p class="tree-notice" data-i18n="mp_notice">Online modes are scheduled for Phases 2–3. All unimplemented entries remain grayed out and locked.</p>
+        <div class="runway-stack">
+          <button type="button" disabled aria-disabled="true" tabindex="-1" class="l3-runway is-locked">
+            <div class="l3-runway-content">
+              <div class="runway-main">
+                <div class="runway-title-row">
+                  <span class="mono-tag">1.1.1</span>
+                  <h3 data-i18n="mp_free_title">Free Battle</h3>
+                  <span class="mono-meta" data-i18n="mp_free_sub">BO1 Quick Matchmaking</span>
+                </div>
+                <p data-i18n="mp_free_desc">Instant online 1v1 matchmaking with 50/50 Song Roulette.</p>
+              </div>
+              <span class="locked-pill">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                <span data-i18n="badge_locked_phase3">Coming Soon · Phase 3</span>
+              </span>
+            </div>
+          </button>
+
+          <button type="button" disabled aria-disabled="true" tabindex="-1" class="l3-runway is-locked">
+            <div class="l3-runway-content">
+              <div class="runway-main">
+                <div class="runway-title-row">
+                  <span class="mono-tag">1.1.2</span>
+                  <h3 data-i18n="mp_ranked_title">Ranked Battle</h3>
+                  <span class="mono-meta" data-i18n="mp_ranked_sub">BO3 Competitive & Global Leaderboard</span>
+                </div>
+                <p data-i18n="mp_ranked_desc">Official C1 scoring with headless server replay verification and live season RP ladder.</p>
+              </div>
+              <span class="locked-pill">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                <span data-i18n="badge_locked_phase3">Coming Soon · Phase 3</span>
+              </span>
+            </div>
+          </button>
+
+          <button type="button" disabled aria-disabled="true" tabindex="-1" class="l3-runway is-locked">
+            <div class="l3-runway-content">
+              <div class="runway-main">
+                <div class="runway-title-row">
+                  <span class="mono-tag">1.1.3</span>
+                  <h3 data-i18n="mp_room_title">Private Room</h3>
+                  <span class="mono-meta" data-i18n="mp_room_sub">Create Room / 6-Digit Join / .osz SHA-256 Sync</span>
+                </div>
+                <p data-i18n="mp_room_desc">Host custom lobbies, pick 1P Blue or 2P Red slots, verify custom .osz hashes, and spectate matches.</p>
+              </div>
+              <span class="locked-pill">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                <span data-i18n="badge_locked_phase2">Coming Soon · Phase 2</span>
+              </span>
+            </div>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- [1.2] SINGLE PLAYER (#/singleplayer) -->
+    <section id="singleplayer-screen" class="screen tree-screen hidden">
+      <header class="tree-header">
+        <div class="tree-header-left">
+          <button type="button" class="ghost-btn nav-back-btn" data-nav="menu">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+            <span data-i18n="nav_back">Back</span>
+          </button>
+          <h2 data-i18n="sp_heading">Single Player</h2>
+        </div>
+        <div class="lang-switcher" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" data-lang="en">EN</button>
+          <button type="button" class="lang-btn" data-lang="zh-TW">繁中</button>
+          <button type="button" class="lang-btn" data-lang="zh-CN">简中</button>
+        </div>
+      </header>
+
+      <div class="l3-blade-wrap l3-blade-wrap-2">
+        <button type="button" disabled aria-disabled="true" tabindex="-1" class="l3-blade is-locked">
+          <div class="l3-blade-content">
+            <div class="blade-top-row">
+              <span class="mono-tag">1.2.1 // SOLO</span>
+              <span class="locked-pill">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                <span data-i18n="badge_locked_phase1">Coming Soon · Phase 1</span>
+              </span>
+            </div>
+            <h3 class="blade-title" data-i18n="sp_practice_title">Practice / Solo</h3>
+            <p class="blade-desc" data-i18n="sp_practice_desc">Pure chart practice without Junk interference, centered 4K lane, and speed rates.</p>
+          </div>
+          <div class="l3-blade-content blade-foot">
+            <span class="mono-meta" data-i18n="badge_coming_soon">Coming Soon</span>
+          </div>
+        </button>
+
+        <button type="button" class="l3-blade l3-blade-volt" data-nav="lobby">
+          <div class="l3-blade-content">
+            <div class="blade-top-row">
+              <span class="mono-tag">1.2.2 // 1V1 AI CORE</span>
+              <span class="badge-chip badge-dark" data-i18n="badge_playable">PLAYABLE NOW</span>
+            </div>
+            <h3 class="blade-title blade-title-lg" data-i18n="sp_sim_title">Simulated Battle</h3>
+            <p class="blade-desc" data-i18n="sp_sim_desc">Full 1v1 AI Bot battle core: grouped multi-diff song select, .osz import, 50/50 roulette, and V3 Red/Blue Clash Arena.</p>
+          </div>
+          <div class="l3-blade-content blade-foot">
+            <span class="blade-cta" data-i18n="sp_sim_cta">OPEN SONG SELECT</span>
+          </div>
+        </button>
+      </div>
+    </section>
+
+    <!-- [1.2.2] SIMULATED BATTLE SETUP / SONG SELECT (#/singleplayer/sim) -->
+    <section id="lobby-screen" class="screen tree-screen hidden">
+      <header class="tree-header">
+        <div class="tree-header-left">
+          <button type="button" class="ghost-btn nav-back-btn" data-nav="singleplayer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+            <span data-i18n="nav_back">Back</span>
+          </button>
+          <h2 data-i18n="sim_heading">Simulated Battle</h2>
+        </div>
+        <div class="tree-header-right">
+          <button type="button" class="ghost-btn" data-nav="settings" data-i18n="btn_more_settings">Visual & System Settings</button>
+          <div class="lang-switcher" role="group" aria-label="Language">
+            <button type="button" class="lang-btn" data-lang="en">EN</button>
+            <button type="button" class="lang-btn" data-lang="zh-TW">繁中</button>
+            <button type="button" class="lang-btn" data-lang="zh-CN">简中</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="lobby-grid">
+        <div class="f1-panel f1-volt f1-reticle">
+          <h3 class="panel-heading" data-i18n="lobby_song_heading">1. Select Your Song</h3>
+          <div id="osz-dropzone" class="osz-dropzone" tabindex="0">
+            <input type="file" id="osz-file-input" accept=".osz,.zip" multiple hidden />
+            <div class="osz-drop-main">
+              <strong data-i18n="osz_drop_title">Import osu! 4K Mania Beatmap (.osz)</strong>
+              <span data-i18n="osz_drop_hint">Drag & drop .osz files here, or click to browse</span>
+            </div>
+            <button type="button" id="osz-browse-btn" class="ghost-btn osz-browse-btn" data-i18n="osz_browse_btn">Choose .osz File</button>
+          </div>
+          <div id="osz-status" class="osz-status hidden"></div>
+          <div id="song-list" class="song-list"></div>
+          <label class="checkbox-row well-row">
+            <input type="checkbox" id="opt-force-song" />
+            <span data-i18n="lobby_lock_song">Lock my pick (disable 50/50 Song Roulette with opponent)</span>
+          </label>
+          <div id="roulette-banner" class="roulette-banner" data-i18n="lobby_roulette_default">
+            In 1v1 Battle, your pick and the opponent's pick enter a 50/50 Song Roulette.
+          </div>
+        </div>
+
+        <div id="lobby-config-panel" class="f1-panel f1-blue f1-reticle">
+          <h3 class="panel-heading" data-i18n="lobby_settings_heading">2. Match & Calibration Settings</h3>
+
+          <!-- Live 1P Blue Left vs 2P Red Right Faction Side Selector -->
+          <div class="faction-side-block">
+            <span class="field-lbl" data-i18n="opt_player_side">Player Faction & Highway Side</span>
+            <div class="side-toggle-row" role="group" aria-label="Player Side">
+              <button type="button" id="btn-lobby-side-left" class="side-btn active-blue" data-set-side="left" data-i18n="side_left_1p">1P Left (Blue · YOU)</button>
+              <button type="button" id="btn-lobby-side-right" class="side-btn" data-set-side="right" data-i18n="side_right_2p">2P Right (Red · YOU)</button>
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <label>
+              <span class="field-lbl" data-i18n="opt_bot_diff">Opponent Skill</span>
+              <select id="opt-bot-diff">
+                <option value="novice" data-i18n="bot_novice">Novice Bot</option>
+                <option value="club" selected data-i18n="bot_club">Club Bot (Recommended)</option>
+                <option value="ace" data-i18n="bot_ace">Ace Bot</option>
+                <option value="master" data-i18n="bot_master">Master Bot</option>
+              </select>
+            </label>
+
+            <label>
+              <span class="field-lbl" data-i18n="opt_bot_strat">Opponent Attack Strategy</span>
+              <select id="opt-bot-strat">
+                <option value="adaptive" selected data-i18n="strat_adaptive">Adaptive</option>
+                <option value="burst" data-i18n="strat_burst">Heavy Burst (11+ AP)</option>
+                <option value="dribble" data-i18n="strat_dribble">Fast Dribble (3 AP)</option>
+                <option value="defensive_counter" data-i18n="strat_defensive">Defensive Counter</option>
+              </select>
+            </label>
+
+            <div class="calib-entry-box">
+              <span class="field-lbl" data-i18n="opt_scroll_panel">Scroll Speed (Approach)</span>
+              <button type="button" id="btn-open-scroll" class="calib-open-btn">
+                <span data-i18n="btn_open_scroll">Open Scroll Speed Tuning</span>
+                <small id="lobby-scroll-summary">650ms • osu! ~21.1</small>
+              </button>
+            </div>
+
+            <div class="calib-entry-box">
+              <span class="field-lbl" data-i18n="opt_calibration">Timing & Hitsound Calibration</span>
+              <button type="button" id="btn-open-calibration" class="calib-open-btn">
+                <span data-i18n="btn_open_calibration">Open Offset Calibration</span>
+                <small id="lobby-offset-summary">Input: 0ms • Hit: 0ms</small>
+              </button>
+            </div>
+          </div>
+
+          <div class="toggles-row">
+            <label class="checkbox-row well-row">
+              <input type="checkbox" id="opt-watch" />
+              <span data-i18n="opt_watch">Watch AI vs AI Demo Match</span>
+            </label>
+          </div>
+
+          <button id="btn-start-match" class="primary-btn launch-btn" type="button" data-i18n="btn_start_battle">
+            START BATTLE
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- [1.3] SETTINGS — 6 CATEGORIES + LIVE VISUAL FINE-TUNING (#/settings) -->
+    <section id="settings-screen" class="screen tree-screen hidden">
+      <header class="tree-header">
+        <div class="tree-header-left">
+          <button type="button" class="ghost-btn nav-back-btn" data-nav="menu">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+            <span data-i18n="nav_back">Back</span>
+          </button>
+          <h2 data-i18n="st_heading">Settings</h2>
+        </div>
+        <div class="lang-switcher" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" data-lang="en">EN</button>
+          <button type="button" class="lang-btn" data-lang="zh-TW">繁中</button>
+          <button type="button" class="lang-btn" data-lang="zh-CN">简中</button>
+        </div>
+      </header>
+
+      <div class="settings-layout">
+        <nav class="settings-nav" role="tablist" aria-label="Settings Categories">
+          <button type="button" role="tab" class="st-tab active" data-st-tab="gameplay" aria-selected="true" data-i18n="st_cat_gameplay">Gameplay & Controls</button>
+          <button type="button" role="tab" class="st-tab" data-st-tab="audio" aria-selected="false" data-i18n="st_cat_audio">Audio & Calibration</button>
+          <button type="button" role="tab" class="st-tab" data-st-tab="visual" aria-selected="false" data-i18n="st_cat_visual">Visuals & FX</button>
+          <button type="button" role="tab" class="st-tab" data-st-tab="lang" aria-selected="false" data-i18n="st_cat_lang">Language & UI</button>
+          <button type="button" role="tab" class="st-tab" data-st-tab="library" aria-selected="false" data-i18n="st_cat_library">Library & Data</button>
+          <button type="button" role="tab" class="st-tab" data-st-tab="system" aria-selected="false" data-i18n="st_cat_system">System & Advanced</button>
+        </nav>
+
+        <div class="f1-panel f1-volt f1-reticle settings-body">
+          <!-- 1.3.1 Gameplay -->
+          <div class="st-pane" data-st-pane="gameplay">
+            <div class="st-row">
+              <div class="st-row-info">
+                <strong data-i18n="opt_scroll_panel">Scroll Speed (Approach)</strong>
+                <span id="settings-scroll-summary" class="st-row-desc">650ms • osu! ~21.1</span>
+              </div>
+              <button type="button" id="btn-settings-scroll" class="ghost-btn" data-i18n="btn_open_scroll">Open Scroll Speed Tuning</button>
+            </div>
+            <div class="st-row">
+              <div class="st-row-info">
+                <strong data-i18n="opt_upscroll">Upscroll (notes rise bottom-to-top)</strong>
+              </div>
+              <input type="checkbox" id="opt-upscroll" class="st-check" />
+            </div>
+            <div class="st-row">
+              <div class="st-row-info">
+                <strong data-i18n="opt_fire">Attack Dispatch Mode</strong>
+              </div>
+              <select id="opt-fire">
+                <option value="manual" selected data-i18n="fire_manual">Manual (Space)</option>
+                <option value="hybrid" data-i18n="fire_hybrid">Hybrid (Auto-Cancel + Space)</option>
+                <option value="auto_phrase" data-i18n="fire_auto_phrase">Auto 4-Bar Phrase</option>
+              </select>
+            </div>
+            <div class="st-row">
+              <div class="st-row-info">
+                <strong data-i18n="opt_scoring">Scoring Model</strong>
+              </div>
+              <select id="opt-scoring">
+                <option value="leak_penalty" selected data-i18n="score_leak_penalty">C1: Junk Leak Penalty (Default)</option>
+                <option value="pure_pressure" data-i18n="score_pure_pressure">A: Pure Pressure (Chart Only)</option>
+                <option value="junk_bonus" data-i18n="score_junk_bonus">B: Junk Bonus (Experimental)</option>
+              </select>
+            </div>
+            <div class="st-row is-locked">
+              <div class="st-row-info">
+                <div class="st-row-title-line">
+                  <strong data-i18n="st_locked_keybinds">Custom Keybinds (DFJK / ASKL / ZX./)</strong>
+                  <span class="locked-pill" data-i18n="badge_locked_phase1">Coming Soon · Phase 1</span>
+                </div>
+                <span class="st-row-desc" data-i18n="st_locked_keybinds_desc">Rebind 4K lanes, fire key, and quick-restart shortcuts.</span>
+              </div>
+              <button type="button" disabled aria-disabled="true" tabindex="-1" class="ghost-btn is-locked">D F J K</button>
+            </div>
+          </div>
+
+          <!-- 1.3.2 Audio -->
+          <div class="st-pane hidden" data-st-pane="audio">
+            <div class="st-row">
+              <div class="st-row-info">
+                <strong data-i18n="opt_calibration">Timing & Hitsound Calibration</strong>
+                <span id="settings-offset-summary" class="st-row-desc">Input: 0ms • Hit: 0ms</span>
+              </div>
+              <button type="button" id="btn-settings-calib" class="ghost-btn" data-i18n="btn_open_calibration">Open Offset Calibration</button>
+            </div>
+            <div class="st-row">
+              <div class="st-row-info">
+                <strong data-i18n="opt_hitsound">Play Hitsounds (Key Tap & Junk Chime)</strong>
+              </div>
+              <input type="checkbox" id="opt-hitsound" class="st-check" checked />
+            </div>
+            <div class="st-row is-locked">
+              <div class="st-row-info">
+                <div class="st-row-title-line">
+                  <strong data-i18n="st_locked_mixer">4-Channel Volume Mixer</strong>
+                  <span class="locked-pill" data-i18n="badge_locked_phase1">Coming Soon · Phase 1</span>
+                </div>
+                <span class="st-row-desc" data-i18n="st_locked_mixer_desc">Independent sliders for Master, Music, Hitsound, and Combat SFX.</span>
+              </div>
+              <input type="range" disabled aria-disabled="true" tabindex="-1" value="75" class="st-range" />
+            </div>
+          </div>
+
+          <!-- 1.3.3 Visuals & FX (Parameterized Fine-Tuning Suite) -->
+          <div class="st-pane hidden" data-st-pane="visual">
+            <div class="st-row">
+              <div class="st-row-info">
+                <strong data-i18n="opt_hit_fx">Hit Visual Effects</strong>
+              </div>
+              <select id="opt-hit-fx">
+                <option value="enhanced" selected data-i18n="fx_enhanced">Enhanced (Sparks + Timing Bar)</option>
+                <option value="classic" data-i18n="fx_classic">Classic (Minimalist Rollback)</option>
+              </select>
+            </div>
+            <div class="st-row">
+              <div class="st-row-info">
+                <strong data-i18n="st_grad_intensity">Red / Blue Edge Gradient Intensity</strong>
+                <span class="st-row-desc" data-i18n="st_grad_desc">Tune the Left-Blue (1P) and Right-Red (2P) ambient edge wash (0%–150%).</span>
+              </div>
+              <div class="st-range-wrap">
+                <input type="range" id="opt-grad-intensity" min="0" max="150" step="5" value="100" class="st-range" />
+                <span id="val-grad-intensity" class="mono-readout">100%</span>
+              </div>
+            </div>
+            <div class="st-row">
+              <div class="st-row-info">
+                <strong data-i18n="st_shake_intensity">Attack Impact & Screen Shake</strong>
+                <span class="st-row-desc" data-i18n="st_shake_desc">Tune Tetris-style collision knockback and stage micro-vibration (0%–150%).</span>
+              </div>
+              <div class="st-range-wrap">
+                <input type="range" id="opt-shake-intensity" min="0" max="150" step="5" value="100" class="st-range" />
+                <span id="val-shake-intensity" class="mono-readout">100%</span>
+              </div>
+            </div>
+            <div class="st-row">
+              <div class="st-row-info">
+                <strong data-i18n="opt_player_side">Player Faction & Highway Side</strong>
+              </div>
+              <div class="side-toggle-row side-toggle-compact">
+                <button type="button" id="btn-st-side-left" class="side-btn active-blue" data-set-side="left" data-i18n="side_left_1p">1P Left (Blue)</button>
+                <button type="button" id="btn-st-side-right" class="side-btn" data-set-side="right" data-i18n="side_right_2p">2P Right (Red)</button>
+              </div>
+            </div>
+            <div class="st-row">
+              <div class="st-row-info">
+                <strong data-i18n="st_battle_layout">Battle Arena Layout</strong>
+                <span class="st-row-desc" data-i18n="st_battle_layout_desc">Switch between V3 Central Clash Tower and classic V0 layout.</span>
+              </div>
+              <select id="opt-battle-layout">
+                <option value="v3_clash" selected data-i18n="st_layout_v3">V3 Central Clash Tower (Master Default)</option>
+                <option value="v0_classic" data-i18n="st_layout_v0">V0 Classic Single-Focus</option>
+              </select>
+            </div>
+            <div class="st-row">
+              <div class="st-row-info">
+                <strong data-i18n="st_note_skin">4K Note & Receptor Style</strong>
+                <span class="st-row-desc" data-i18n="st_note_skin_desc">Switch between N1 Prism Crystal geometry and Classic Bar fallback.</span>
+              </div>
+              <select id="opt-note-skin">
+                <option value="n1_prism" selected data-i18n="st_skin_n1">N1 Prism Crystal (Master Default)</option>
+                <option value="classic_bar" data-i18n="st_skin_classic">Classic Beveled Bar</option>
+              </select>
+            </div>
+            <div class="st-row">
+              <div class="st-row-info">
+                <strong data-i18n="st_chamfer_preset">Armor Chamfer & Blade Skew</strong>
+                <span class="st-row-desc" data-i18n="st_chamfer_desc">Adjust F1 corner bevel size and L3 menu blade angle globally.</span>
+              </div>
+              <select id="opt-chamfer-preset">
+                <option value="standard" selected data-i18n="st_chamfer_standard">Standard 45° Chamfer (100%)</option>
+                <option value="soft" data-i18n="st_chamfer_soft">Subtle Chamfer (60%)</option>
+                <option value="sharp_rect" data-i18n="st_chamfer_sharp">Square Orthogonal (0%)</option>
+              </select>
+            </div>
+            <div class="st-row st-row-end">
+              <button type="button" id="btn-reset-visual" class="ghost-btn" data-i18n="st_reset_visual">Reset to Master Visual Defaults</button>
+            </div>
+          </div>
+
+          <!-- 1.3.4 Language -->
+          <div class="st-pane hidden" data-st-pane="lang">
+            <div class="st-row">
+              <div class="st-row-info">
+                <strong data-i18n="st_cat_lang">Language & UI</strong>
+              </div>
+              <div class="lang-switcher" role="group" aria-label="Language">
+                <button type="button" class="lang-btn" data-lang="en">EN</button>
+                <button type="button" class="lang-btn" data-lang="zh-TW">繁中</button>
+                <button type="button" class="lang-btn" data-lang="zh-CN">简中</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 1.3.5 Library (Locked Phase 1 / 7) -->
+          <div class="st-pane hidden" data-st-pane="library">
+            <div class="st-row is-locked">
+              <div class="st-row-info">
+                <div class="st-row-title-line">
+                  <strong data-i18n="st_locked_osz_mgr">Local .osz Cache Manager</strong>
+                  <span class="locked-pill" data-i18n="badge_locked_phase1">Coming Soon · Phase 1</span>
+                </div>
+                <span class="st-row-desc" data-i18n="st_locked_osz_mgr_desc">Inspect IndexedDB storage quota and batch-manage imported packs.</span>
+              </div>
+            </div>
+            <div class="st-row is-locked">
+              <div class="st-row-info">
+                <div class="st-row-title-line">
+                  <strong data-i18n="st_locked_replays">Local Scores & Replay Library</strong>
+                  <span class="locked-pill" data-i18n="badge_locked_phase1">Coming Soon · Phase 1</span>
+                </div>
+                <span class="st-row-desc" data-i18n="st_locked_replays_desc">Export or import deterministic Replay JSON files.</span>
+              </div>
+            </div>
+            <div class="st-row is-locked">
+              <div class="st-row-info">
+                <div class="st-row-title-line">
+                  <strong data-i18n="st_locked_desktop_songs">Desktop osu! Songs/ Directory Scan</strong>
+                  <span class="locked-pill" data-i18n="badge_locked_phase7">Coming Soon · Phase 7</span>
+                </div>
+                <span class="st-row-desc" data-i18n="st_locked_desktop_songs_desc">Auto-index local osu! Songs folders on Desktop builds.</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 1.3.6 System -->
+          <div class="st-pane hidden" data-st-pane="system">
+            <div class="st-row">
+              <div class="st-row-info">
+                <strong data-i18n="st_dev_mode">Developer Mode (F2 Debug Sandbox)</strong>
+                <span class="st-row-desc" data-i18n="st_dev_desc">Show the F2 live balance & Junk injection sandbox during Simulated Battle.</span>
+              </div>
+              <input type="checkbox" id="opt-dev-mode" class="st-check" checked />
+            </div>
+            <div class="st-row is-locked">
+              <div class="st-row-info">
+                <div class="st-row-title-line">
+                  <strong data-i18n="st_locked_oauth">Account Sync (Discord / Google)</strong>
+                  <span class="locked-pill" data-i18n="badge_locked_phase3">Coming Soon · Phase 3</span>
+                </div>
+                <span class="st-row-desc" data-i18n="st_locked_oauth_desc">Cross-device settings, ranked history, and player profile card.</span>
+              </div>
+            </div>
+            <div class="st-row is-locked">
+              <div class="st-row-info">
+                <div class="st-row-title-line">
+                  <strong data-i18n="st_locked_credits">Music Credits & Privacy Notice</strong>
+                  <span class="locked-pill" data-i18n="badge_locked_phase5">Coming Soon · Phase 5</span>
+                </div>
+                <span class="st-row-desc" data-i18n="st_locked_credits_desc">Built-in soundtrack licenses and open-source attributions.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACTIVE MATCH SCREEN (#/match) -->
+    <section id="match-screen" class="screen hidden">
+      <div class="match-toolbar">
+        <button id="btn-pause" type="button" data-i18n="btn_pause">Pause (Esc)</button>
+        <button id="btn-debug" type="button" data-i18n="btn_debug">Debug (F2)</button>
+        <button id="btn-hitsound" type="button">Hitsound: ON</button>
+        <button id="btn-hitfx" type="button">FX: Enhanced</button>
+        <button id="btn-mute" type="button">Music: ON</button>
+        <button id="btn-quit-match" type="button" data-i18n="btn_exit">Exit</button>
+      </div>
+      <canvas id="battle-canvas"></canvas>
+
+      <div id="pause-modal" class="modal hidden">
+        <div class="modal-card f1-panel f1-volt f1-reticle">
+          <h2 data-i18n="pause_title">Match Paused</h2>
+          <div class="lang-switcher modal-lang" role="group" aria-label="Language">
+            <button type="button" class="lang-btn" data-lang="en">EN</button>
+            <button type="button" class="lang-btn" data-lang="zh-TW">繁中</button>
+            <button type="button" class="lang-btn" data-lang="zh-CN">简中</button>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-resume" class="primary-btn" type="button" data-i18n="btn_resume">Resume</button>
+            <button id="btn-pause-scroll" class="ghost-btn" type="button" data-i18n="btn_pause_scroll">Scroll Speed</button>
+            <button id="btn-pause-calibration" class="ghost-btn" type="button" data-i18n="btn_pause_calibration">Delay Calibration (Offset)</button>
+            <button id="btn-restart" class="ghost-btn" type="button" data-i18n="btn_restart">Restart Match</button>
+            <button id="btn-abort" class="ghost-btn" type="button" data-i18n="btn_abort">Return to Lobby</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- POST-MATCH RESULTS SCREEN (#/results) -->
+    <section id="results-screen" class="screen tree-screen hidden">
+      <div class="results-container">
+        <div class="f1-panel f1-volt f1-reticle results-hero">
+          <div id="res-winner-banner" class="res-banner">VICTORY!</div>
+          <div id="res-winner-sub" class="res-sub"></div>
+        </div>
+        <div id="res-grid" class="res-grid"></div>
+        <div class="results-actions">
+          <button id="btn-watch-replay" class="ghost-btn" type="button" data-i18n="btn_watch_replay">Watch Deterministic Replay</button>
+          <button id="btn-rematch" class="primary-btn" type="button" data-i18n="btn_rematch">Play Again</button>
+          <button id="btn-back-lobby" class="ghost-btn" type="button" data-i18n="btn_back_lobby">Change Song / Settings</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- IN-PAGE DELAY CALIBRATION MODAL -->
+    <div id="calibration-modal" class="modal calib-modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card calib-card f1-panel f1-volt f1-reticle">
+        <div class="calib-header">
+          <div>
+            <h2 data-i18n="calib_title">Delay Calibration</h2>
+            <p class="calib-subtitle" data-i18n="calib_subtitle">Tap D / F / J / K / Space or click the lane on the 120 BPM beat to measure live latency.</p>
+          </div>
+          <button type="button" id="btn-calib-close" class="calib-close-btn" aria-label="Close">×</button>
+        </div>
+
+        <div class="calib-body">
+          <div class="calib-lane-col">
+            <canvas id="calibration-canvas"></canvas>
+            <div class="calib-lane-controls">
+              <button type="button" id="btn-calib-toggle" class="calib-action-btn" data-i18n="calib_btn_pause">Pause Beat</button>
+              <button type="button" id="btn-calib-reset" class="calib-action-btn" data-i18n="calib_btn_reset">Reset Stats</button>
+            </div>
+          </div>
+
+          <div class="calib-controls-col">
+            <div class="calib-readout-card">
+              <div class="calib-readout-top">
+                <span data-i18n="calib_instant_label">Live Tap Delay</span>
+                <span id="calib-instant-badge" class="calib-tier-badge">Tap on beat...</span>
+              </div>
+              <div id="calib-instant-delay" class="calib-instant-num">-- ms</div>
+              <div class="calib-avg-row">
+                <span><span data-i18n="calib_avg_label">Average</span> (<span id="calib-sample-count">0</span>): <strong id="calib-avg-delay">-- ms</strong></span>
+                <button type="button" id="btn-calib-apply" class="calib-apply-btn" disabled data-i18n="calib_btn_apply">Apply Average</button>
+              </div>
+            </div>
+
+            <div class="calib-group">
+              <div class="calib-group-head">
+                <strong data-i18n="calib_input_title">Input Delay (Audio Offset)</strong>
+                <span class="calib-group-desc" data-i18n="calib_input_desc">Positive delays chart timing later; negative shifts earlier.</span>
+              </div>
+              <div class="calib-stepper">
+                <button type="button" class="step-btn" data-calib-target="input" data-calib-step="-10">-10ms</button>
+                <button type="button" class="step-btn" data-calib-target="input" data-calib-step="-1">-1ms</button>
+                <div id="calib-input-val" class="step-value">0 ms</div>
+                <button type="button" class="step-btn" data-calib-target="input" data-calib-step="1">+1ms</button>
+                <button type="button" class="step-btn" data-calib-target="input" data-calib-step="10">+10ms</button>
+              </div>
+            </div>
+
+            <div id="calib-hitsound-group" class="calib-group">
+              <div class="calib-group-head">
+                <div class="calib-group-title-row">
+                  <strong data-i18n="calib_hitsound_title">Hitsound Delay</strong>
+                  <span id="calib-hitsound-off-badge" class="calib-off-badge hidden" data-i18n="calib_hitsound_off_badge">Hitsound OFF</span>
+                </div>
+                <span class="calib-group-desc" data-i18n="calib_hitsound_desc">Optional extra delay (0..200ms) for hitsound audio output.</span>
+              </div>
+              <div class="calib-stepper">
+                <button type="button" class="step-btn" data-calib-target="hitsound" data-calib-step="-10">-10ms</button>
+                <button type="button" class="step-btn" data-calib-target="hitsound" data-calib-step="-1">-1ms</button>
+                <div id="calib-hitsound-val" class="step-value">0 ms</div>
+                <button type="button" class="step-btn" data-calib-target="hitsound" data-calib-step="1">+1ms</button>
+                <button type="button" class="step-btn" data-calib-target="hitsound" data-calib-step="10">+10ms</button>
+              </div>
+              <label class="checkbox-row calib-hs-toggle">
+                <input type="checkbox" id="calib-hitsound-toggle" checked />
+                <span data-i18n="opt_hitsound">Play Hitsounds (Key Tap & Junk Chime)</span>
+              </label>
+            </div>
+
+            <button type="button" id="btn-calib-done" class="primary-btn" data-i18n="calib_btn_done">Done</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- IN-PAGE SCROLL SPEED CALIBRATION MODAL -->
+    <div id="scroll-modal" class="modal calib-modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card calib-card f1-panel f1-volt f1-reticle">
+        <div class="calib-header">
+          <div>
+            <h2 data-i18n="scroll_title">Scroll Speed Adjustment</h2>
+            <p class="calib-subtitle" data-i18n="scroll_subtitle">Tune note approach time (ms) and preview real-time 4K falling notes with D / F / J / K.</p>
+          </div>
+          <button type="button" id="btn-scroll-close" class="calib-close-btn" aria-label="Close">×</button>
+        </div>
+
+        <div class="calib-body">
+          <div class="calib-lane-col">
+            <canvas id="scroll-canvas"></canvas>
+            <div class="scroll-preview-controls">
+              <button type="button" id="btn-scroll-toggle" class="calib-action-btn" data-i18n="scroll_btn_pause">Pause Preview</button>
+              <div class="scroll-bpm-row">
+                <button type="button" class="scroll-chip-btn" data-scroll-bpm="120">120 BPM</button>
+                <button type="button" class="scroll-chip-btn active" data-scroll-bpm="150">150 BPM</button>
+                <button type="button" class="scroll-chip-btn" data-scroll-bpm="180">180 BPM</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="calib-controls-col">
+            <div class="calib-readout-card">
+              <div class="calib-readout-top">
+                <span data-i18n="scroll_current_label">Current Approach Speed</span>
+                <span id="scroll-tier-badge" class="calib-tier-badge">Standard</span>
+              </div>
+              <div id="scroll-big-val" class="calib-instant-num">650 ms</div>
+              <div class="calib-avg-row">
+                <span id="scroll-osu-equiv" class="scroll-readout-sub">osu!mania Speed ≈ 21.1</span>
+              </div>
+            </div>
+
+            <div class="calib-group">
+              <div class="calib-group-head">
+                <strong data-i18n="scroll_step_title">Approach Time (Smaller = Faster)</strong>
+                <span class="calib-group-desc" data-i18n="scroll_step_desc">Controls how many milliseconds a note takes to travel across the highway (250..1200ms).</span>
+              </div>
+              <div class="calib-stepper">
+                <button type="button" class="step-btn" data-scroll-step="-50">-50ms</button>
+                <button type="button" class="step-btn" data-scroll-step="-10">-10ms</button>
+                <div id="scroll-ms-val" class="step-value">650 ms</div>
+                <button type="button" class="step-btn" data-scroll-step="10">+10ms</button>
+                <button type="button" class="step-btn" data-scroll-step="50">+50ms</button>
+              </div>
+            </div>
+
+            <div class="calib-group">
+              <div class="calib-group-head">
+                <strong data-i18n="scroll_presets_title">Quick Presets & Direction</strong>
+              </div>
+              <div class="scroll-preset-row">
+                <button type="button" class="scroll-chip-btn" data-scroll-preset="900">900ms</button>
+                <button type="button" class="scroll-chip-btn" data-scroll-preset="650">650ms</button>
+                <button type="button" class="scroll-chip-btn" data-scroll-preset="480">480ms</button>
+                <button type="button" class="scroll-chip-btn" data-scroll-preset="360">360ms</button>
+              </div>
+              <label class="checkbox-row calib-hs-toggle">
+                <input type="checkbox" id="scroll-upscroll-toggle" />
+                <span data-i18n="opt_upscroll">Upscroll (notes rise bottom-to-top)</span>
+              </label>
+            </div>
+
+            <button type="button" id="btn-scroll-done" class="primary-btn" data-i18n="calib_btn_done">Done</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
