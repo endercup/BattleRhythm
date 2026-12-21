@@ -7040,6 +7040,20 @@ var ProceduralAudioSynth = class {
 };
 
 // src/web/page_transitions.ts
+var BLADE_WIPE_2_4X = {
+  wipeInMs: 360,
+  holdMs: 60,
+  flyOutMs: 385,
+  settleMs: 275,
+  settleDelayBaseMs: 48,
+  settleStepMs: 28
+};
+var BATTLE_SHUTTER_4_0X = {
+  closeMs: 660,
+  holdMs: 160,
+  openMs: 760,
+  seamFlashMs: 440
+};
 var SCREEN_DEPTH = {
   title: 0,
   menu: 1,
@@ -7061,7 +7075,7 @@ var STAGGER_SELECTORS = {
   results: ".results-hero, .res-card, .results-actions"
 };
 var navSeq = 0;
-var leavingTimerId = 0;
+var activeTxAnims = [];
 var modalTokens = /* @__PURE__ */ new WeakMap();
 function prefersReducedMotion() {
   return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -7074,6 +7088,38 @@ function cancelAnims(el) {
     } catch {
     }
   }
+}
+function resetTxOverlays() {
+  for (const anim of activeTxAnims) {
+    try {
+      anim.cancel();
+    } catch {
+    }
+  }
+  activeTxAnims = [];
+  for (const id of [
+    "page-tx-blade",
+    "page-tx-shutter-l",
+    "page-tx-shutter-r",
+    "page-tx-shutter-seam"
+  ]) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    cancelAnims(el);
+    el.style.opacity = "0";
+  }
+}
+function nextPaintFrame() {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => resolve());
+    } else {
+      window.setTimeout(resolve, 16);
+    }
+  });
+}
+function waitTxMs(ms) {
+  return new Promise((resolve) => window.setTimeout(resolve, Math.max(0, ms)));
 }
 function focusPrimaryHeading(screenEl) {
   const heading = screenEl.querySelector("h1, h2");
@@ -7088,20 +7134,12 @@ function focusPrimaryHeading(screenEl) {
   } catch {
   }
 }
-function transitionBetweenScreens(prevId, nextId, screenEls2, animate) {
+function transitionBetweenScreens(prevId, nextId, screenEls2, animate, onMidpointSwap) {
   const seq = ++navSeq;
-  if (leavingTimerId) {
-    window.clearTimeout(leavingTimerId);
-    leavingTimerId = 0;
-  }
-  const blade = document.getElementById("page-tx-blade");
-  if (blade) {
-    cancelAnims(blade);
-    blade.style.opacity = "0";
-  }
+  resetTxOverlays();
   for (const [id, el] of Object.entries(screenEls2)) {
     cancelAnims(el);
-    el.classList.remove("screen-tx-leaving");
+    el.classList.remove("screen-tx-cover", "screen-tx-staged");
     if (id !== nextId && id !== prevId) {
       el.classList.add("hidden");
     }
@@ -7109,98 +7147,243 @@ function transitionBetweenScreens(prevId, nextId, screenEls2, animate) {
   const prevEl = screenEls2[prevId];
   const nextEl = screenEls2[nextId];
   nextEl.classList.remove("hidden");
-  const canAnimate = animate && prevId !== nextId && !prefersReducedMotion() && typeof nextEl.animate === "function";
+  const useT4BattleShutter = nextId === "match";
+  const blade = document.getElementById("page-tx-blade");
+  const shL = document.getElementById("page-tx-shutter-l");
+  const shR = document.getElementById("page-tx-shutter-r");
+  const seam = document.getElementById("page-tx-shutter-seam");
+  const overlayReady = useT4BattleShutter ? Boolean(shL && shR && typeof shL.animate === "function") : Boolean(blade && typeof blade.animate === "function");
+  const canAnimate = animate && prevId !== nextId && !prefersReducedMotion() && typeof nextEl.animate === "function" && overlayReady;
   if (!canAnimate) {
     if (prevId !== nextId) {
       prevEl.classList.add("hidden");
     }
+    onMidpointSwap?.();
     return;
   }
-  const dir = SCREEN_DEPTH[nextId] >= SCREEN_DEPTH[prevId] ? 1 : -1;
+  nextEl.classList.add("screen-tx-staged");
   prevEl.classList.remove("hidden");
-  prevEl.classList.add("screen-tx-leaving");
-  const leaveAnim = prevEl.animate([
-    {
-      opacity: 1,
-      translate: "0px 0px"
-    },
-    {
-      opacity: 0.08,
-      translate: `${dir > 0 ? -28 : 28}px 0px`
-    }
-  ], {
-    duration: 150,
-    easing: "cubic-bezier(0.4, 0, 1, 1)",
-    fill: "forwards"
-  });
-  leavingTimerId = window.setTimeout(() => {
-    if (seq !== navSeq) return;
-    leavingTimerId = 0;
-    try {
-      leaveAnim.cancel();
-    } catch {
-    }
-    prevEl.classList.remove("screen-tx-leaving");
-    prevEl.classList.add("hidden");
-  }, 152);
-  if (blade && typeof blade.animate === "function") {
-    const fromX = dir > 0 ? "-118%" : "118%";
-    const toX = dir > 0 ? "118%" : "-118%";
-    const bladeAnim = blade.animate([
+  prevEl.classList.add("screen-tx-cover");
+  if (useT4BattleShutter && shL && shR) {
+    const { closeMs, holdMs: holdMs2, openMs, seamFlashMs } = BATTLE_SHUTTER_4_0X;
+    const p1L = shL.animate([
       {
-        transform: `skewX(-14deg) translateX(${fromX})`,
+        transform: "translateX(-106%)",
         opacity: 1
       },
       {
-        transform: "skewX(-14deg) translateX(0%)",
-        opacity: 1,
-        offset: 0.44
+        transform: "translateX(0%)",
+        opacity: 1
+      }
+    ], {
+      duration: closeMs,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      fill: "forwards"
+    });
+    const p1R = shR.animate([
+      {
+        transform: "translateX(106%)",
+        opacity: 1
       },
       {
-        transform: `skewX(-14deg) translateX(${toX})`,
-        opacity: 1,
-        offset: 0.94
+        transform: "translateX(0%)",
+        opacity: 1
+      }
+    ], {
+      duration: closeMs,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      fill: "forwards"
+    });
+    activeTxAnims.push(p1L, p1R);
+    void (async () => {
+      await Promise.all([
+        p1L.finished.catch(() => {
+        }),
+        p1R.finished.catch(() => {
+        })
+      ]);
+      if (seq !== navSeq) return;
+      prevEl.classList.remove("screen-tx-cover");
+      prevEl.classList.add("hidden");
+      nextEl.classList.remove("screen-tx-staged");
+      onMidpointSwap?.();
+      if (seam && typeof seam.animate === "function") {
+        const seamAnim = seam.animate([
+          {
+            opacity: 0,
+            transform: "skewX(-6deg) scaleY(0.18)"
+          },
+          {
+            opacity: 1,
+            transform: "skewX(-6deg) scaleY(1)",
+            offset: 0.32
+          },
+          {
+            opacity: 0,
+            transform: "skewX(-6deg) scaleY(1)"
+          }
+        ], {
+          duration: seamFlashMs,
+          easing: "ease-out",
+          fill: "none"
+        });
+        activeTxAnims.push(seamAnim);
+      }
+      await nextPaintFrame();
+      if (seq !== navSeq) return;
+      await nextPaintFrame();
+      if (seq !== navSeq) return;
+      await waitTxMs(holdMs2);
+      if (seq !== navSeq) return;
+      const p2L = shL.animate([
+        {
+          transform: "translateX(0%)",
+          opacity: 1
+        },
+        {
+          transform: "translateX(-108%)",
+          opacity: 1,
+          offset: 0.96
+        },
+        {
+          transform: "translateX(-108%)",
+          opacity: 0
+        }
+      ], {
+        duration: openMs,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        fill: "none"
+      });
+      const p2R = shR.animate([
+        {
+          transform: "translateX(0%)",
+          opacity: 1
+        },
+        {
+          transform: "translateX(108%)",
+          opacity: 1,
+          offset: 0.96
+        },
+        {
+          transform: "translateX(108%)",
+          opacity: 0
+        }
+      ], {
+        duration: openMs,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        fill: "none"
+      });
+      activeTxAnims.push(p2L, p2R);
+      try {
+        p1L.cancel();
+      } catch {
+      }
+      try {
+        p1R.cancel();
+      } catch {
+      }
+      await Promise.all([
+        p2L.finished.catch(() => {
+        }),
+        p2R.finished.catch(() => {
+        })
+      ]);
+      if (seq === navSeq) {
+        resetTxOverlays();
+      }
+    })();
+    return;
+  }
+  if (!blade) return;
+  const dir = SCREEN_DEPTH[nextId] >= SCREEN_DEPTH[prevId] ? 1 : -1;
+  const { wipeInMs, holdMs, flyOutMs, settleMs, settleDelayBaseMs, settleStepMs } = BLADE_WIPE_2_4X;
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+  const bladeW = blade.offsetWidth || vw * 1.7;
+  const skewShift = Math.ceil(vh * 0.16);
+  const travelPx = Math.ceil((vw + bladeW) * 0.5 + skewShift + 24);
+  const startX = -dir * travelPx;
+  const endX = dir * travelPx;
+  const p1 = blade.animate([
+    {
+      transform: `skewX(-14deg) translateX(${startX}px)`,
+      opacity: 1
+    },
+    {
+      transform: "skewX(-14deg) translateX(0px)",
+      opacity: 1
+    }
+  ], {
+    duration: wipeInMs,
+    easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+    fill: "forwards"
+  });
+  activeTxAnims.push(p1);
+  void (async () => {
+    await p1.finished.catch(() => {
+    });
+    if (seq !== navSeq) return;
+    prevEl.classList.remove("screen-tx-cover");
+    prevEl.classList.add("hidden");
+    nextEl.classList.remove("screen-tx-staged");
+    onMidpointSwap?.();
+    await nextPaintFrame();
+    if (seq !== navSeq) return;
+    await nextPaintFrame();
+    if (seq !== navSeq) return;
+    await waitTxMs(holdMs);
+    if (seq !== navSeq) return;
+    const p2 = blade.animate([
+      {
+        transform: "skewX(-14deg) translateX(0px)",
+        opacity: 1
       },
       {
-        transform: `skewX(-14deg) translateX(${toX})`,
+        transform: `skewX(-14deg) translateX(${endX}px)`,
+        opacity: 1,
+        offset: 0.96
+      },
+      {
+        transform: `skewX(-14deg) translateX(${endX}px)`,
         opacity: 0
       }
     ], {
-      duration: 350,
-      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      duration: flyOutMs,
+      easing: "cubic-bezier(0.42, 0, 0.2, 1)",
       fill: "none"
     });
-    bladeAnim.finished.catch(() => {
-    }).finally(() => {
-      if (seq === navSeq) blade.style.opacity = "0";
-    });
-  }
-  queueMicrotask(() => {
-    if (seq !== navSeq) return;
+    activeTxAnims.push(p2);
+    try {
+      p1.cancel();
+    } catch {
+    }
     const selector = STAGGER_SELECTORS[nextId];
     const items = Array.from(nextEl.querySelectorAll(selector));
     items.forEach((el, idx) => {
       cancelAnims(el);
       el.animate([
         {
-          opacity: 0,
-          translate: `${dir > 0 ? 26 : -26}px 0px`
+          opacity: 0.88,
+          translate: `${dir > 0 ? 14 : -14}px 0px`
         },
         {
           opacity: 1,
           translate: "0px 0px"
         }
       ], {
-        duration: 260,
-        delay: 90 + idx * 32,
+        duration: settleMs,
+        delay: settleDelayBaseMs + idx * settleStepMs,
         easing: "cubic-bezier(0.16, 1, 0.3, 1)",
         fill: "backwards"
       });
     });
-    if (nextId !== "match") {
-      focusPrimaryHeading(nextEl);
+    focusPrimaryHeading(nextEl);
+    await p2.finished.catch(() => {
+    });
+    if (seq === navSeq) {
+      resetTxOverlays();
     }
-  });
+  })();
 }
 function animateSettingsPaneSwitch(paneEl) {
   if (prefersReducedMotion() || typeof paneEl.animate !== "function") return;
@@ -10022,9 +10205,10 @@ function drawTitleBackdropFrame(ts) {
 function showScreen(name, updateHash = true, animate = true) {
   const prev = currentScreen;
   currentScreen = name;
-  transitionBetweenScreens(prev, name, screenEls, animate);
   const washMode = name === "lobby" || name === "results" ? "faction" : name === "title" ? "subtle" : "none";
-  appEl.setAttribute("data-wash", washMode);
+  transitionBetweenScreens(prev, name, screenEls, animate, () => {
+    appEl.setAttribute("data-wash", washMode);
+  });
   if (updateHash && window.location.hash !== HASH_BY_SCREEN[name]) {
     try {
       history.replaceState(null, "", HASH_BY_SCREEN[name]);

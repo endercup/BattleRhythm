@@ -13,7 +13,29 @@
 
 ---
 
-## `v0.1.6.1` — 2026-12-04（目前版本）
+## `v0.1.7.0` — 2026-12-21（目前版本）
+**主題：Chrono-Prism 定稿視覺系統（F1 × N1 × V3 × L3）、俄羅斯方塊式攻防打擊感與雙段零閃屏混合過渡動畫**
+
+### 主要變更
+1. **Chrono-Prism 定稿設計系統與 8 頁樹狀介面**（[DESIGN.md](file:///Users/hkg/Documents/BattleRhythm/DESIGN.md)、[visual_theme.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/visual_theme.ts)、[atomic_painters.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/atomic_painters.ts)）
+   - 確立 `F1` 斜切裝甲框、`N1` 稜鏡切面 4K 音符／雙軌雷射長條／六角 Junk、`V3` 電競中央對撞塔、`L3` 動態斜刃樹狀主選單，以及 **左 1P 藍 (`#0ea5e9/#38bdf8`) × 右 2P 紅 (`#f43f5e/#ff3355`)** 雙陣營環境漸層與 `YOU` 歸屬切換。
+   - 於 `[1.3.3]` 設定新增可即時微調之紅藍漸層強度、打擊震動強度、V3/V0 舞台佈局、N1/經典音符外觀與裝甲切角預設。
+2. **俄羅斯方塊式三段打擊感與隨機偏上／偏下攻擊彈道**（[combat_impact.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/combat_impact.ts)、[audio_synth.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/audio_synth.ts)）
+   - 完整三段攻防反饋：發射後坐力（`0ms`）→ 多條貝茲弧線彈道飛行（`210ms`）→ 立體聲雙音節「咔—啦！」撞擊音效＋方向性棋盤擊退＋高頻舞台微震＋碎晶爆散。
+   - 升級 `computeBoltTrajectory` 以 `ef.id` 確定性隨機分布各波彈道於中線 `midY` 偏上與偏下區域（暫停與重播維持 bit-exact 一致），發射閃光與撞牆爆點精準對齊落點。
+3. **兩段式零閃屏混合過渡動畫與彈窗過渡**（[page_transitions.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/page_transitions.ts)、[index.html](file:///Users/hkg/Documents/BattleRhythm/public/index.html)、[style.css](file:///Users/hkg/Documents/BattleRhythm/public/style.css)）
+   - **主頁與全樹狀導航（`2.4×` `T1` 刀鋒光刃掃場，約 `840ms`）**：畫面一全程實心不動，斜切 Volt 光刃掃入中央 100% 滿版遮蓋後完成切頁並更新陣營漸層，飛離時只露出畫面二（零閃回、保留 `.l3-blade` 傾斜角）。
+   - **開戰限定（`4.0×` `T4` 雙陣營藍紅裝甲快門，約 `1610ms`）**：進入對戰時由 1P 藍 × 2P 紅裝甲合門於中央重疊鎖定並閃出 Volt 雷射縫線，再雙開揭露滿版 V3 對戰舞台，中點鎖定架構預留為未來聯機配對緩衝掛鉤。
+   - 同步補上設定 6 分頁切換與 3 組 F1 彈窗（暫停／下落速度／延遲校準）平滑進退場動畫與 `prefers-reduced-motion` 支援。
+
+### 驗證結果
+- `deno task build`、`deno task check`、`deno task test`：**29 passed / 0 failed**
+- `impeccable detect --json public/index.html public/style.css`：**`[]`**（0 警告）
+- 真實 Headless Chrome 實機驗證：`2.4× T1` 刀鋒、`4.0× T4` 雙陣營快門、彈窗與 V3 實戰對戰 Canvas 全部逐幀零閃回、0 Console 錯誤。
+
+---
+
+## `v0.1.6.1` — 2026-12-04
 **主題：修正下落速度預覽軌道長按音符（Hold Note）按住後立刻消失的問題**
 
 ### 主要變更

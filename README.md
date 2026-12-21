@@ -1,4 +1,4 @@
-# BattleRhythm — 4K Mania × Junk Battle (`v0.1.6.1`)
+# BattleRhythm — 4K Mania × Junk Battle (`v0.1.7.0`)
 
 A competitive 1v1 4K Mania rhythm-battle game combining classic vertical-scroll rhythm performance with Tetris-inspired attack resource building, garbage queue cancellation, counter-charging, and musical Junk bursts.
 
@@ -8,7 +8,13 @@ A competitive 1v1 4K Mania rhythm-battle game combining classic vertical-scroll 
 
 ---
 
-## Features Implemented (`v0.1.6.1`)
+## Features Implemented (`v0.1.7.0`)
+
+- **Chrono-Prism Master UI (`F1 × N1 × V3 × L3`), Red/Blue Faction Stage & Hybrid Page Transitions**:
+  - Full 8-screen tree UI (`Title → Main Menu L3 Split-Blades → Multiplayer [Locked] / Single Player / 6-Category Settings → Simulated Battle Lobby → V3 Clash Arena → Dual-Faction Results`) documented in `DESIGN.md`, with live Left-1P-Blue / Right-2P-Red edge wash and tunable Visuals & FX sliders (`src/web/visual_theme.ts`, `src/web/atomic_painters.ts`).
+  - Zero-flash two-phase hybrid transitions (`src/web/page_transitions.ts`): **`2.4×` `T1` Volt Blade Wipe** (`~840ms`) across all navigation screens, **`4.0×` `T4` Blue/Red Split Armor Shutter** (`~1610ms`, matchmaking-delay ready) exclusively on battle launch, plus smooth F1 modal entry/exit transitions.
+- **Tetris-Style Kinetic Combat Feel & Randomized Upper/Lower Attack Arcs**:
+  - 3-stage deterministic collision pipeline (`src/web/combat_impact.ts`, `src/web/audio_synth.ts`): launch recoil (`0ms`) → randomized upper/lower Bezier prism bolts (`210ms`) → synchronized stereo two-syllable `"KA-LA!"` impact SFX, directional board knockback, shrapnel burst, and tunable high-frequency stage micro-shake.
 
 - **Playable 4K Mania Engine & Dynamic osu!mania OD Judgement**:
   - Sub-millisecond hardware-anchored audio clock (`AudioContext.currentTime` + `outputLatency` + `performance.now()` event timestamping) in `src/web/audio_clock.ts`.
@@ -75,10 +81,10 @@ deno task build
 
 BattleRhythm is a solo, non-commercial **Web-first** project heading toward a public Web `v1.0.0` release (followed by a Desktop client in `v1.1.0+`). Throughout development and closed testing, an abstracted `CatalogProvider` (`catalog.json`) simulates the official song pool using local/private `.osz` packs before swapping in 100% legally cleared tracks right before public launch.
 
-- [ROADMAP.md](ROADMAP.md) — Full milestone-based launch roadmap (`v0.1.6.1` → Web `v1.0.0` → Desktop `v1.1.0+`)
+- [ROADMAP.md](ROADMAP.md) — Full milestone-based launch roadmap (`v0.1.7.0` → Web `v1.0.0` → Desktop `v1.1.0+`)
 - [DESIGN.md](DESIGN.md) — Finalized Chrono-Prism Tactical UI design system (`F1` / `N1` / `V3` / `L3` / Red-Blue factions & fine-tuning tokens)
 - [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) — Tree-based UI page architecture, locked Coming Soon rules & phased unlock plan
-- [DEVLOG.md](DEVLOG.md) — Versioned changelog (`v0.0.0.0` → `v0.1.6.1`)
+- [DEVLOG.md](DEVLOG.md) — Versioned changelog (`v0.0.0.0` → `v0.1.7.0`)
 - [GAME_DESIGN.md](GAME_DESIGN.md) — Gameplay loop, dynamic OD judgement, combat economy & scoring rules
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Headless core / browser separation, timing pipeline & multiplayer architecture
 - [BALANCE.md](BALANCE.md) — Mathematical formulas, constants & latest 216-match simulation report
@@ -97,7 +103,7 @@ BattleRhythm/
 ├── DESIGN.md                    # Chrono-Prism Tactical UI design system & token specification
 ├── ROADMAP.md                   # Web v1.0.0 & Desktop v1.1.0+ launch roadmap
 ├── UI_ARCHITECTURE.md           # Tree-based UI page architecture & phased unlock plan
-├── DEVLOG.md                    # Versioned changelog (v0.0.0.0 -> v0.1.6.1)
+├── DEVLOG.md                    # Versioned changelog (v0.0.0.0 -> v0.1.7.0)
 ├── GAME_DESIGN.md               # Core mechanics, dynamic OD timing & scoring specification
 ├── ARCHITECTURE.md              # Technical architecture & module map
 ├── BALANCE.md                   # Balance constants, math proofs & 216-match simulation report
@@ -112,5 +118,5 @@ BattleRhythm/
 │   ├── sim/                     # Headless 216-match balance simulation harness
 │   ├── server/dev_server.ts     # Zero-dependency Deno HTTP server (basis for future WS server)
 │   └── web/                     # Canvas 2D renderer, Web Audio clock/synth, calibration/scroll modals, i18n, FX & debug UI
-└── tests/                       # Unit & full-match integration tests (23 tests across 8 files)
+└── tests/                       # Unit & full-match integration tests (29 tests across 10 files)
 ```

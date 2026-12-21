@@ -302,15 +302,16 @@ function drawTitleBackdropFrame(ts: number): void {
 function showScreen(name: ScreenId, updateHash = true, animate = true): void {
   const prev = currentScreen;
   currentScreen = name;
-  transitionBetweenScreens(prev, name, screenEls, animate);
 
-  // Control Left-Blue / Right-Red ambient DOM wash
+  // Control Left-Blue / Right-Red ambient DOM wash (updated behind the 100%-covered curtain when animated)
   const washMode = name === 'lobby' || name === 'results'
     ? 'faction'
     : name === 'title'
     ? 'subtle'
     : 'none';
-  appEl.setAttribute('data-wash', washMode);
+  transitionBetweenScreens(prev, name, screenEls, animate, () => {
+    appEl.setAttribute('data-wash', washMode);
+  });
 
   if (updateHash && window.location.hash !== HASH_BY_SCREEN[name]) {
     try {
