@@ -13,7 +13,28 @@
 
 ---
 
-## `v0.1.7.0` — 2026-12-21（目前版本）
+## `v0.1.7.1` — 2026-12-21（目前版本）
+**主題：自訂按鍵彈窗（4K 軌道＋攻擊鍵逐鍵錄製、五鍵互換與全介面即時同步）**
+
+### 主要變更
+1. **自訂按鍵核心與 `localStorage` 持久化**（[keybinds.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/keybinds.ts)、[main.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/main.ts)）
+   - 支援完整自訂 4K 軌道鍵（預設 `D / F / J / K`）與攻擊／抵銷爆發鍵（預設 `Space`），以實體鍵碼 `KeyboardEvent.code` 運作，開啟中文輸入法時亦可精準綁定與操作。
+   - 內建 5 鍵衝突自動互換（含軌道間與軌道／攻擊鍵互換）、系統保留鍵防護，以及 `DFJK` / `ASKL` / `ZX./` 快速預設與恢復預設功能。
+2. **原生 `<dialog>` 自訂按鍵彈窗與逐鍵錄製**（[keybinds_modal.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/keybinds_modal.ts)、[index.html](file:///Users/hkg/Documents/BattleRhythm/public/index.html)、[style.css](file:///Users/hkg/Documents/BattleRhythm/public/style.css)）
+   - 彈窗上方並列顯示 4 個軌道按鍵、正下方配置寬幅攻擊／抵銷鍵列，每顆按鍵皆附獨立「錄製」按鈕（點擊鍵帽亦可開始／取消錄製）。
+   - 錄製中按 `Esc` 僅取消當前按鍵錄製而不關閉彈窗；待機狀態直接敲擊任一已綁定按鍵可即時亮燈測試手感。
+3. **全站入口與實戰畫面即時同步**（[input_manager.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/input_manager.ts)、[atomic_painters.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/atomic_painters.ts)、[renderer.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/renderer.ts)、[scroll_modal.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/scroll_modal.ts)、[calibration_modal.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/calibration_modal.ts)、[i18n.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/i18n.ts)）
+   - 解鎖「設定 → 遊戲與操控」的自訂按鍵入口，並同步新增於模擬對戰大廳與對戰暫停選單，完整支援 `EN / 繁中 / 简中` 三語。
+   - 即時同步至對戰軌道判定槽按鍵標示、V3 中央攻防提示與開戰倒數提示、下落速度 4K 預覽軌道、120 BPM 延遲校準與標題頁鍵位摘要。
+
+### 驗證結果
+- `deno task check`：0 錯誤
+- `deno task test`：**35 passed / 0 failed**（含新增 [keybinds_test.ts](file:///Users/hkg/Documents/BattleRhythm/tests/keybinds_test.ts) 與 `i18n_test.ts`）
+- `deno task build`：`public/app.js` 同步重建完成
+
+---
+
+## `v0.1.7.0` — 2026-12-21
 **主題：Chrono-Prism 定稿視覺系統（F1 × N1 × V3 × L3）、俄羅斯方塊式攻防打擊感與雙段零閃屏混合過渡動畫**
 
 ### 主要變更

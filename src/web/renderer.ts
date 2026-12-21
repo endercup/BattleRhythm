@@ -36,6 +36,7 @@ export interface RenderOptions {
   visualTuning?: VisualTuningPrefs;
   interactiveYou?: boolean;
   keyLabels?: readonly [string, string, string, string];
+  fireKeyLabel?: string;
 }
 
 const C = MASTER_THEME_TOKENS.colors;
@@ -377,8 +378,9 @@ export class BattleRenderer {
     ctx.fillText(`⚡${p0.combatStreak}`, c1X + colW / 2, chY + 32);
     ctx.fillText(`⚡${p1.combatStreak}`, c2X + colW / 2, chY + 32);
 
-    // Bottom [SPACE] Tactical Prompt Anchored to YOU
+    // Bottom Attack Key Tactical Prompt Anchored to YOU
     const spY = playTop + playH - 14;
+    const fireKeyTag = `[${opts.fireKeyLabel ?? 'SPACE'}]`;
     const youTier: BurstTier =
       you.attackBank >= 11 ? 'overdrive' : you.attackBank >= 6 ? 'assault' : 'skirmish';
     ctx.font = `900 10px ${FONT_MONO}`;
@@ -388,11 +390,11 @@ export class BattleRenderer {
       ctx.fillText(t(opts.locale, 'hud_locked'), w / 2, spY);
     } else if (you.canFireDefensive) {
       ctx.fillStyle = C.volt;
-      const lbl = `${t(opts.locale, 'hud_space_key')} ${t(opts.locale, 'hud_space_cancel')}`;
+      const lbl = `${fireKeyTag} ${t(opts.locale, 'hud_space_cancel')}`;
       ctx.fillText(isLeftYou ? `◀ ${lbl}` : `${lbl} ▶`, w / 2, spY);
     } else if (you.canFireOffensive) {
       ctx.fillStyle = TIER_COLORS[youTier];
-      const lbl = `${t(opts.locale, 'hud_space_key')} ${t(opts.locale, `hud_tier_${youTier}`)}`;
+      const lbl = `${fireKeyTag} ${t(opts.locale, `hud_tier_${youTier}`)}`;
       ctx.fillText(isLeftYou ? `◀ ${lbl}` : `${lbl} ▶`, w / 2, spY);
     } else {
       ctx.fillStyle = C.muted;
@@ -1116,7 +1118,14 @@ export class BattleRenderer {
     ctx.fillText(sec > 0 ? String(sec) : 'GO!', highwayX + highwayW / 2, playTop + playH * 0.48);
     ctx.font = `700 12px ${FONT_MONO}`;
     ctx.fillStyle = '#cbd5e1';
-    ctx.fillText(t(opts.locale, 'hud_countdown_hint'), highwayX + highwayW / 2, playTop + playH * 0.56);
+    ctx.fillText(
+      t(opts.locale, 'hud_countdown_hint', {
+        lanes: (opts.keyLabels ?? ['D', 'F', 'J', 'K']).join('  '),
+        fire: opts.fireKeyLabel ?? 'SPACE',
+      }),
+      highwayX + highwayW / 2,
+      playTop + playH * 0.56,
+    );
     ctx.restore();
   }
 }

@@ -1,7 +1,7 @@
 import type { Lane } from '../core/types.ts';
 import {
-  DEFAULT_LANE_KEYBINDS,
-  type LaneKeybinds,
+  DEFAULT_KEYBIND_CONFIG,
+  type KeybindConfig,
   buildKeyToLaneMap,
 } from './keybinds.ts';
 
@@ -15,23 +15,26 @@ export interface InputCallbacks {
 
 /**
  * Low-latency 4K Mania + Battle Attack Keyboard Input Manager.
- * Default layout: D / F / J / K for lanes 0..3 (customizable), Space for Attack/Cancel Burst.
+ * Default layout: D / F / J / K for lanes 0..3, Space for Attack/Cancel Burst (all customizable).
  */
 export class InputManager {
   private activeKeys = new Set<string>();
   private enabled = false;
   private keyToLane: Record<string, Lane>;
+  private fireKeyCode: string;
 
   constructor(
     private readonly callbacks: InputCallbacks,
-    initialKeybinds: LaneKeybinds = DEFAULT_LANE_KEYBINDS,
+    initialKeybinds: KeybindConfig = DEFAULT_KEYBIND_CONFIG,
   ) {
-    this.keyToLane = buildKeyToLaneMap(initialKeybinds);
+    this.keyToLane = buildKeyToLaneMap(initialKeybinds.lanes);
+    this.fireKeyCode = initialKeybinds.fire;
   }
 
-  setKeybinds(keybinds: LaneKeybinds): void {
+  setKeybinds(config: KeybindConfig): void {
     this.releaseAll();
-    this.keyToLane = buildKeyToLaneMap(keybinds);
+    this.keyToLane = buildKeyToLaneMap(config.lanes);
+    this.fireKeyCode = config.fire;
   }
 
   attach(): void {
@@ -92,7 +95,7 @@ export class InputManager {
       return;
     }
 
-    if (e.code === 'Space') {
+    if (e.code === this.fireKeyCode) {
       e.preventDefault();
       this.callbacks.onFire(e.timeStamp);
     }

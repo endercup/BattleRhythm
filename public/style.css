@@ -1661,6 +1661,45 @@ dialog::backdrop {
   box-shadow: inset 0 0 0 1.5px rgba(56, 189, 248, 0.42);
 }
 
+.keybind-slot-fire {
+  box-shadow: inset 0 0 0 1.5px rgba(251, 146, 60, 0.48);
+  gap: 8px;
+}
+
+.keybind-fire-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.keybind-fire-label {
+  color: #fb923c;
+}
+
+.keybind-fire-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.keybind-keycap-fire {
+  min-height: 62px;
+  flex-direction: row;
+  gap: 12px;
+  padding: 10px 18px;
+}
+
+.keybind-record-btn-fire {
+  height: 100%;
+  min-height: 44px;
+}
+
+.keybind-slot-fire.is-pressed {
+  background: rgba(251, 146, 60, 0.16);
+  box-shadow: inset 0 0 0 2px #fb923c;
+}
+
 .keybind-slot.is-pressed {
   background: rgba(56, 189, 248, 0.16);
   box-shadow: inset 0 0 0 2px var(--br-blue);
@@ -1848,6 +1887,10 @@ dialog::backdrop {
 @media (max-width: 640px) {
   .keybinds-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .keybind-fire-row {
+    grid-template-columns: 1fr;
   }
 }
 

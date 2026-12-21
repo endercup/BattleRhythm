@@ -40,9 +40,10 @@ import {
 import { InputManager } from './input_manager.ts';
 import {
   type LaneKeybinds,
-  formatKeybindsSummary,
+  formatAllKeybindsSummary,
+  formatKeyCodeLabel,
   getLaneKeyLabels,
-  sanitizeLaneKeybinds,
+  sanitizeKeybindConfig,
 } from './keybinds.ts';
 import { KeybindsModal } from './keybinds_modal.ts';
 import {
@@ -99,6 +100,7 @@ interface AppSettings {
   devMode: boolean;
   visual: VisualTuningPrefs;
   keybinds: LaneKeybinds;
+  fireKey: string;
 }
 
 const PREFS_KEY = 'battlerhythm_prefs_v1';
@@ -157,6 +159,7 @@ function savePrefs(s: AppSettings): void {
         devMode: s.devMode,
         visual: s.visual,
         keybinds: s.keybinds,
+        fireKey: s.fireKey,
       }),
     );
   } catch {
@@ -165,6 +168,7 @@ function savePrefs(s: AppSettings): void {
 }
 
 const savedPrefs = loadSavedPrefs();
+const initialKeybinds = sanitizeKeybindConfig(savedPrefs.keybinds, savedPrefs.fireKey);
 
 const settings: AppSettings = {
   locale: detectInitialLocale(),
@@ -184,7 +188,8 @@ const settings: AppSettings = {
   muted: false,
   devMode: savedPrefs.devMode ?? true,
   visual: sanitizeVisualTuning(savedPrefs.visual),
-  keybinds: sanitizeLaneKeybinds(savedPrefs.keybinds),
+  keybinds: initialKeybinds.lanes,
+  fireKey: initialKeybinds.fire,
 };
 
 let currentScreen: ScreenId = 'title';
@@ -1188,14 +1193,13 @@ function syncCalibrationSummary(): void {
 }
 
 function syncKeybindsSummary(): void {
-  const summary = formatKeybindsSummary(settings.keybinds);
-  for (const id of ['lobby-keybinds-summary', 'settings-keybinds-summary']) {
+  const summary = formatAllKeybindsSummary({
+    lanes: settings.keybinds,
+    fire: settings.fireKey,
+  });
+  for (const id of ['lobby-keybinds-summary', 'settings-keybinds-summary', 'title-keybind-hint']) {
     const el = document.getElementById(id);
     if (el) el.textContent = summary;
-  }
-  const titleHint = document.getElementById('title-keybind-hint');
-  if (titleHint) {
-    titleHint.textContent = `${summary} + SPACE`;
   }
 }
 
@@ -1280,6 +1284,7 @@ function gameLoop(): void {
       visualTuning: settings.visual,
       interactiveYou: !settings.watchMode && !replayPlaybackEvents,
       keyLabels: getLaneKeyLabels(settings.keybinds),
+      fireKeyLabel: formatKeyCodeLabel(settings.fireKey),
     });
     debugPanel?.update(snapshot, activeConfig);
 
@@ -1408,6 +1413,7 @@ function init(): void {
       noteSkin: settings.visual.noteSkin,
       playerSide: settings.visual.playerSide,
       keybinds: settings.keybinds,
+      fireKey: settings.fireKey,
     }),
     onChangeInputOffset: (nextMs) => {
       settings.inputOffsetMs = nextMs;
@@ -1457,12 +1463,16 @@ function init(): void {
   keybindsModal = new KeybindsModal(keybindsEl, {
     getState: () => ({
       locale: settings.locale,
-      keybinds: settings.keybinds,
+      keybinds: {
+        lanes: settings.keybinds,
+        fire: settings.fireKey,
+      },
       playerSide: settings.visual.playerSide,
     }),
-    onChangeKeybinds: (nextKeybinds) => {
-      settings.keybinds = nextKeybinds;
-      inputManager?.setKeybinds(nextKeybinds);
+    onChangeKeybinds: (nextConfig) => {
+      settings.keybinds = nextConfig.lanes;
+      settings.fireKey = nextConfig.fire;
+      inputManager?.setKeybinds(nextConfig);
       savePrefs(settings);
       syncKeybindsSummary();
       scrollModal?.syncUI();
@@ -1494,7 +1504,7 @@ function init(): void {
     onToggleDebug: () => {
       if (settings.devMode) debugPanel?.toggle();
     },
-  }, settings.keybinds);
+  }, { lanes: settings.keybinds, fire: settings.fireKey });
   inputManager.attach();
 
   // Match toolbar buttons

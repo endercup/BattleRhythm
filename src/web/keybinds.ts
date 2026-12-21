@@ -3,6 +3,19 @@ import type { Lane } from '../core/types.ts';
 export type LaneKeybinds = [string, string, string, string];
 
 export const DEFAULT_LANE_KEYBINDS: LaneKeybinds = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
+export const DEFAULT_FIRE_KEY = 'Space';
+
+export interface KeybindConfig {
+  lanes: LaneKeybinds;
+  fire: string;
+}
+
+export const DEFAULT_KEYBIND_CONFIG: KeybindConfig = {
+  lanes: [...DEFAULT_LANE_KEYBINDS],
+  fire: DEFAULT_FIRE_KEY,
+};
+
+export type KeybindTarget = Lane | 'fire';
 
 export interface KeybindPreset {
   id: 'dfjk' | 'askl' | 'zxdot';
@@ -16,7 +29,7 @@ export const KEYBIND_PRESETS: readonly KeybindPreset[] = [
   { id: 'zxdot', label: 'ZX./', keys: ['KeyZ', 'KeyX', 'Period', 'Slash'] },
 ];
 
-export type KeyRejectionReason = 'reserved_space' | 'reserved_system' | 'invalid';
+export type KeyRejectionReason = 'reserved_system' | 'invalid';
 
 const RESERVED_SYSTEM_CODES = new Set<string>([
   'Escape',
@@ -45,7 +58,6 @@ const FUNCTION_KEY_RE = /^F([1-9]|1[0-2])$/;
 
 export function getKeyRejectionReason(code: string): KeyRejectionReason | null {
   if (!code || code === 'Unidentified') return 'invalid';
-  if (code === 'Space') return 'reserved_space';
   if (RESERVED_SYSTEM_CODES.has(code) || FUNCTION_KEY_RE.test(code)) {
     return 'reserved_system';
   }
@@ -72,31 +84,82 @@ export function sanitizeLaneKeybinds(raw: unknown): LaneKeybinds {
   return [normalized[0], normalized[1], normalized[2], normalized[3]];
 }
 
-export type AssignKeybindResult =
-  | { accepted: true; keybinds: LaneKeybinds; swappedWithLane: Lane | null }
-  | { accepted: false; keybinds: LaneKeybinds; reason: KeyRejectionReason };
+export function sanitizeKeybindConfig(rawLanes: unknown, rawFire?: unknown): KeybindConfig {
+  const lanes = sanitizeLaneKeybinds(rawLanes);
+  if (typeof rawFire === 'string' && isBindableKeyCode(rawFire) && !lanes.includes(rawFire)) {
+    return { lanes, fire: rawFire };
+  }
+  if (!lanes.includes(DEFAULT_FIRE_KEY)) {
+    return { lanes, fire: DEFAULT_FIRE_KEY };
+  }
+  return {
+    lanes: [...DEFAULT_LANE_KEYBINDS],
+    fire: DEFAULT_FIRE_KEY,
+  };
+}
 
-export function assignLaneKeybind(
-  current: LaneKeybinds,
-  lane: Lane,
+export type AssignKeybindResult =
+  | { accepted: true; config: KeybindConfig; swappedWith: KeybindTarget | null }
+  | { accepted: false; config: KeybindConfig; reason: KeyRejectionReason };
+
+function cloneConfig(c: KeybindConfig): KeybindConfig {
+  return {
+    lanes: [c.lanes[0], c.lanes[1], c.lanes[2], c.lanes[3]],
+    fire: c.fire,
+  };
+}
+
+export function assignKeybind(
+  current: KeybindConfig,
+  target: KeybindTarget,
   code: string,
 ): AssignKeybindResult {
+  const next = cloneConfig(current);
   const reason = getKeyRejectionReason(code);
-  const next: LaneKeybinds = [current[0], current[1], current[2], current[3]];
   if (reason !== null) {
-    return { accepted: false, keybinds: next, reason };
+    return { accepted: false, config: next, reason };
   }
-  if (current[lane] === code) {
-    return { accepted: true, keybinds: next, swappedWithLane: null };
+
+  const prevCode = target === 'fire' ? current.fire : current.lanes[target];
+  if (prevCode === code) {
+    return { accepted: true, config: next, swappedWith: null };
   }
-  const otherIdx = current.indexOf(code);
-  if (otherIdx !== -1 && otherIdx !== lane) {
-    next[otherIdx] = current[lane];
-    next[lane] = code;
-    return { accepted: true, keybinds: next, swappedWithLane: otherIdx as Lane };
+
+  let other: KeybindTarget | null = null;
+  for (let i = 0; i < 4; i++) {
+    if (target !== i && current.lanes[i] === code) {
+      other = i as Lane;
+      break;
+    }
   }
-  next[lane] = code;
-  return { accepted: true, keybinds: next, swappedWithLane: null };
+  if (other === null && target !== 'fire' && current.fire === code) {
+    other = 'fire';
+  }
+
+  if (target === 'fire') {
+    next.fire = code;
+  } else {
+    next.lanes[target] = code;
+  }
+
+  if (other !== null) {
+    if (other === 'fire') {
+      next.fire = prevCode;
+    } else {
+      next.lanes[other] = prevCode;
+    }
+  }
+
+  return { accepted: true, config: next, swappedWith: other };
+}
+
+export function applyLanePreset(
+  current: KeybindConfig,
+  presetKeys: LaneKeybinds,
+): KeybindConfig {
+  const lanes: LaneKeybinds = [presetKeys[0], presetKeys[1], presetKeys[2], presetKeys[3]];
+  const fire = lanes.includes(current.fire) ? DEFAULT_FIRE_KEY : current.fire;
+  return { lanes, fire };
 }
 
 export function buildKeyToLaneMap(keybinds: LaneKeybinds): Record<string, Lane> {
@@ -116,6 +179,7 @@ export function getLaneForKeyCode(keybinds: LaneKeybinds, code: string): Lane | 
 }
 
 const KEY_CODE_LABELS: Record<string, string> = {
+  Space: 'SPACE',
   Comma: ',',
   Period: '.',
   Slash: '/',
@@ -160,6 +224,10 @@ export function getLaneKeyLabels(keybinds: LaneKeybinds): [string, string, strin
 
 export function formatKeybindsSummary(keybinds: LaneKeybinds, separator = ' · '): string {
   return getLaneKeyLabels(keybinds).join(separator);
+}
+
+export function formatAllKeybindsSummary(config: KeybindConfig): string {
+  return `${formatKeybindsSummary(config.lanes)} + ${formatKeyCodeLabel(config.fire)}`;
 }
 
 export function keybindsEqual(a: LaneKeybinds, b: LaneKeybinds): boolean {

@@ -11,8 +11,10 @@ import type { AudioClock } from './audio_clock.ts';
 import type { ProceduralAudioSynth } from './audio_synth.ts';
 import { type Locale, t } from './i18n.ts';
 import {
+  DEFAULT_FIRE_KEY,
   DEFAULT_LANE_KEYBINDS,
   type LaneKeybinds,
+  formatKeyCodeLabel,
   formatKeybindsSummary,
   getLaneForKeyCode,
 } from './keybinds.ts';
@@ -36,6 +38,7 @@ export interface CalibrationState {
   noteSkin?: NoteSkinId;
   playerSide?: PlayerSide;
   keybinds?: LaneKeybinds;
+  fireKey?: string;
 }
 
 export interface CalibrationCallbacks {
@@ -241,7 +244,8 @@ export class CalibrationModal {
 
     const st = this.callbacks.getState();
     const keybinds = st.keybinds ?? DEFAULT_LANE_KEYBINDS;
-    if (getLaneForKeyCode(keybinds, e.code) !== undefined || e.code === 'Space') {
+    const fireKey = st.fireKey ?? DEFAULT_FIRE_KEY;
+    if (getLaneForKeyCode(keybinds, e.code) !== undefined || e.code === fireKey) {
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.repeat) return;
@@ -257,7 +261,8 @@ export class CalibrationModal {
     if (!this.isOpen) return;
     const st = this.callbacks.getState();
     const keybinds = st.keybinds ?? DEFAULT_LANE_KEYBINDS;
-    if (getLaneForKeyCode(keybinds, e.code) !== undefined || e.code === 'Space') {
+    const fireKey = st.fireKey ?? DEFAULT_FIRE_KEY;
+    if (getLaneForKeyCode(keybinds, e.code) !== undefined || e.code === fireKey) {
       e.preventDefault();
       e.stopImmediatePropagation();
       this.heldLane = false;
@@ -435,10 +440,12 @@ export class CalibrationModal {
     const st = this.callbacks.getState();
     const loc = st.locale;
     const keybinds = st.keybinds ?? DEFAULT_LANE_KEYBINDS;
+    const fireKey = st.fireKey ?? DEFAULT_FIRE_KEY;
 
     if (this.subtitleEl) {
       this.subtitleEl.textContent = t(loc, 'calib_subtitle', {
         keys: formatKeybindsSummary(keybinds, ' / '),
+        fire: formatKeyCodeLabel(fireKey),
       });
     }
 

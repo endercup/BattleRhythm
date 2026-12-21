@@ -5426,8 +5426,8 @@ var EN = {
   score_pure_pressure: "A: Pure Pressure (Chart Only)",
   score_junk_bonus: "B: Junk Bonus (Experimental)",
   opt_fire: "Attack Dispatch Mode",
-  fire_manual: "Manual (Space)",
-  fire_hybrid: "Hybrid (Auto-Cancel + Space)",
+  fire_manual: "Manual (Attack Key)",
+  fire_hybrid: "Hybrid (Auto-Cancel + Manual)",
   fire_auto_phrase: "Auto 4-Bar Phrase",
   opt_hit_fx: "Hit Visual Effects",
   fx_enhanced: "Enhanced (Sparks + Timing Bar)",
@@ -5455,7 +5455,7 @@ var EN = {
   btn_open_calibration: "Open Calibration Window",
   btn_pause_calibration: "Delay Calibration",
   calib_title: "Delay & Sync Calibration",
-  calib_subtitle: "Tap {keys} / Space or click the lane on the 120 BPM beat to inspect real-time latency.",
+  calib_subtitle: "Tap {keys} / {fire} or click the lane on the 120 BPM beat to inspect real-time latency.",
   calib_instant_label: "Live Tap Delay",
   calib_wait_tap: "Tap on beat...",
   calib_avg_label: "Average",
@@ -5538,7 +5538,7 @@ var EN = {
   hud_opp_stats: "Chart {chart}% \u2022 Bank {bank}AP \u2022 Queue {queue}AP",
   hud_opp_defending: "DEFENDING YOUR JUNK ({count} ACTIVE)",
   hud_opp_combo_streak: "Combo {combo}  |  Streak {streak}\u26A1",
-  hud_countdown_hint: "D  F  J  K  +  SPACE TO FIRE",
+  hud_countdown_hint: "{lanes}  +  {fire} TO FIRE",
   hud_shield_cancel: "SHIELD -{amount} AP",
   hud_early: "EARLY",
   hud_late: "LATE",
@@ -5666,26 +5666,30 @@ var EN = {
   st_reset_visual: "Reset to Master Visual Defaults",
   st_dev_mode: "Developer Mode (F2 Debug Sandbox)",
   st_dev_desc: "Show the F2 live balance & Junk injection sandbox during Simulated Battle.",
-  opt_keybinds: "Custom Keybinds (4K Lanes)",
+  opt_keybinds: "Custom Keybinds (4K + Attack)",
   btn_open_keybinds: "Configure Keybinds",
   btn_pause_keybinds: "Custom Keybinds",
-  keybinds_title: "Custom 4K Keybinds",
-  keybinds_subtitle: "Click Record on any lane, then press a key to bind. Press Esc to cancel recording.",
+  keybinds_title: "Custom Keybinds",
+  keybinds_subtitle: "Click Record on any lane or the Attack key, then press a key to bind. Press Esc to cancel recording.",
   keybinds_lane_label: "LANE {n}",
+  keybinds_fire_label: "ATTACK / CANCEL",
   keybinds_btn_record: "Record",
   keybinds_btn_recording: "Listening...",
   keybinds_press_any: "PRESS",
   keybinds_presets_label: "Presets",
   keybinds_btn_reset: "Reset Defaults",
-  keybinds_status_idle: "Attack / Cancel Burst: SPACE (Fixed) \xB7 Tap your 4 keys to test.",
+  keybinds_status_idle: "Tap your 4 lane keys or Attack key to test.",
   keybinds_status_listening: "Recording Lane {n} \u2014 press any key (Esc to cancel).",
+  keybinds_status_listening_fire: "Recording Attack / Cancel key \u2014 press any key (Esc to cancel).",
   keybinds_status_bound: "Lane {n} bound to [{key}].",
+  keybinds_status_bound_fire: "Attack / Cancel key bound to [{key}].",
   keybinds_status_swapped: "Lane {n} bound to [{key}] (swapped with Lane {other}).",
-  keybinds_status_rejected_space: "SPACE is reserved for Attack / Cancel Burst. Choose another key.",
+  keybinds_status_swapped_with_fire: "Lane {n} bound to [{key}] (swapped with Attack key).",
+  keybinds_status_fire_swapped_lane: "Attack / Cancel key bound to [{key}] (swapped with Lane {other}).",
   keybinds_status_rejected_system: "System or function keys cannot be bound. Choose another key.",
   keybinds_status_cancelled: "Key recording cancelled.",
   keybinds_status_preset: "Applied {preset} layout preset.",
-  keybinds_status_reset: "Restored default D \xB7 F \xB7 J \xB7 K layout.",
+  keybinds_status_reset: "Restored default D \xB7 F \xB7 J \xB7 K + SPACE layout.",
   st_locked_mixer: "4-Channel Volume Mixer",
   st_locked_mixer_desc: "Independent sliders for Master, Music, Hitsound, and Combat SFX.",
   st_locked_osz_mgr: "Local .osz Cache Manager",
@@ -5730,7 +5734,7 @@ var ZH_TW = {
   score_pure_pressure: "A\uFF1A\u7D14\u5E72\u64FE\u58D3\u529B\uFF08\u53EA\u7B97\u539F\u8B5C\uFF09",
   score_junk_bonus: "B\uFF1AJunk \u52A0\u5206\uFF08\u5BE6\u9A57\u6027\u5C0D\u7167\uFF09",
   opt_fire: "\u653B\u64CA\u767C\u52D5\u6A21\u5F0F",
-  fire_manual: "\u624B\u52D5\u767C\u52D5\uFF08Space\uFF09",
+  fire_manual: "\u624B\u52D5\u767C\u52D5\uFF08\u653B\u64CA\u9375\uFF09",
   fire_hybrid: "\u6DF7\u5408\u6A21\u5F0F\uFF08\u81E8\u8FD1\u81EA\u52D5\u62B5\u92B7\uFF0B\u624B\u52D5\uFF09",
   fire_auto_phrase: "\u6BCF 4 \u5C0F\u7BC0\u81EA\u52D5\u767C\u52D5",
   opt_hit_fx: "\u6253\u64CA\u8996\u89BA\u7279\u6548",
@@ -5759,7 +5763,7 @@ var ZH_TW = {
   btn_open_calibration: "\u958B\u555F\u5EF6\u9072\u6821\u6E96\u8996\u7A97",
   btn_pause_calibration: "\u5EF6\u9072\u6821\u6E96\uFF08Offset\uFF09",
   calib_title: "\u5EF6\u9072\u8207\u540C\u6B65\u6821\u6E96",
-  calib_subtitle: "\u8DDF\u96A8 120 BPM \u5B9A\u62CD\u6309 {keys} / Space \u6216\u9EDE\u64CA\u8ECC\u9053\u8A66\u6253\uFF0C\u5373\u6642\u6E2C\u91CF\u6572\u64CA\u5EF6\u9072\u3002",
+  calib_subtitle: "\u8DDF\u96A8 120 BPM \u5B9A\u62CD\u6309 {keys} / {fire} \u6216\u9EDE\u64CA\u8ECC\u9053\u8A66\u6253\uFF0C\u5373\u6642\u6E2C\u91CF\u6572\u64CA\u5EF6\u9072\u3002",
   calib_instant_label: "\u5373\u6642\u8A66\u6253\u5EF6\u9072",
   calib_wait_tap: "\u8ACB\u8DDF\u62CD\u8A66\u6253...",
   calib_avg_label: "\u5E73\u5747\u8AA4\u5DEE",
@@ -5839,7 +5843,7 @@ var ZH_TW = {
   hud_opp_stats: "\u539F\u8B5C {chart}% \u2022 \u8CC7\u6E90 {bank}AP \u2022 \u5783\u573E\u689D {queue}AP",
   hud_opp_defending: "\u5C0D\u624B\u6B63\u5728\u61C9\u5C0D\u4F60\u7684 JUNK\uFF08{count} \u9846\uFF09",
   hud_opp_combo_streak: "Combo {combo}  \uFF5C  \u9023\u6BB5 {streak}\u26A1",
-  hud_countdown_hint: "D  F  J  K \u6F14\u594F  \uFF0B  SPACE \u767C\u52D5\u653B\u9632",
+  hud_countdown_hint: "{lanes} \u6F14\u594F  \uFF0B  {fire} \u767C\u52D5\u653B\u9632",
   hud_shield_cancel: "\u8B77\u76FE\u62B5\u92B7 -{amount} AP",
   hud_early: "\u65E9 EARLY",
   hud_late: "\u665A LATE",
@@ -5958,26 +5962,30 @@ var ZH_TW = {
   st_reset_visual: "\u6062\u5FA9\u4E3B\u8DEF\u7DDA\u9810\u8A2D\u8996\u89BA",
   st_dev_mode: "\u958B\u767C\u8005\u6A21\u5F0F\uFF08F2 \u9664\u932F\u5E73\u8861\u6C99\u76D2\uFF09",
   st_dev_desc: "\u5728\u6A21\u64EC\u5C0D\u6230\u4E2D\u986F\u793A\u8207\u555F\u7528 F2 \u5373\u6642\u53C3\u6578\u8ABF\u6574\u8207\u5783\u573E\u6CE8\u5165\u5DE5\u5177\u3002",
-  opt_keybinds: "\u81EA\u8A02\u6309\u9375\uFF084K \u8ECC\u9053\uFF09",
+  opt_keybinds: "\u81EA\u8A02\u6309\u9375\uFF084K \u8ECC\u9053\uFF0B\u653B\u64CA\u9375\uFF09",
   btn_open_keybinds: "\u8A2D\u5B9A\u6309\u9375",
   btn_pause_keybinds: "\u81EA\u8A02\u6309\u9375",
-  keybinds_title: "\u81EA\u8A02 4K \u6309\u9375",
-  keybinds_subtitle: "\u9EDE\u64CA\u4EFB\u4E00\u8ECC\u9053\u7684\u300C\u9304\u88FD\u300D\u6309\u9215\u5F8C\u6309\u4E0B\u6B32\u7D81\u5B9A\u7684\u6309\u9375\uFF1B\u6309 Esc \u53EF\u53D6\u6D88\u9304\u88FD\u3002",
+  keybinds_title: "\u81EA\u8A02\u6309\u9375",
+  keybinds_subtitle: "\u9EDE\u64CA\u4EFB\u4E00\u8ECC\u9053\u6216\u653B\u64CA\u9375\u7684\u300C\u9304\u88FD\u300D\u6309\u9215\u5F8C\u6309\u4E0B\u6B32\u7D81\u5B9A\u7684\u6309\u9375\uFF1B\u6309 Esc \u53EF\u53D6\u6D88\u9304\u88FD\u3002",
   keybinds_lane_label: "\u7B2C {n} \u8ECC",
+  keybinds_fire_label: "\u653B\u64CA / \u62B5\u92B7\u7206\u767C\u9375",
   keybinds_btn_record: "\u9304\u88FD",
   keybinds_btn_recording: "\u9304\u88FD\u4E2D...",
   keybinds_press_any: "\u8ACB\u6309\u9375",
   keybinds_presets_label: "\u5FEB\u901F\u9810\u8A2D",
   keybinds_btn_reset: "\u6062\u5FA9\u9810\u8A2D",
-  keybinds_status_idle: "\u653B\u64CA / \u62B5\u92B7\u7206\u767C\u9375\uFF1ASPACE\uFF08\u56FA\u5B9A\uFF09\xB7 \u53EF\u76F4\u63A5\u6572\u64CA\u56DB\u500B\u6309\u9375\u6E2C\u8A66\u3002",
+  keybinds_status_idle: "\u53EF\u76F4\u63A5\u6572\u64CA 4 \u8ECC\u6309\u9375\u6216\u653B\u64CA\u9375\u5373\u6642\u6E2C\u8A66\u3002",
   keybinds_status_listening: "\u6B63\u5728\u9304\u88FD\u7B2C {n} \u8ECC \u2014 \u8ACB\u6309\u4E0B\u4EFB\u610F\u6309\u9375\uFF08\u6309 Esc \u53D6\u6D88\uFF09\u3002",
+  keybinds_status_listening_fire: "\u6B63\u5728\u9304\u88FD\u653B\u64CA\uFF0F\u62B5\u92B7\u9375 \u2014 \u8ACB\u6309\u4E0B\u4EFB\u610F\u6309\u9375\uFF08\u6309 Esc \u53D6\u6D88\uFF09\u3002",
   keybinds_status_bound: "\u7B2C {n} \u8ECC\u5DF2\u8A2D\u70BA [{key}]\u3002",
+  keybinds_status_bound_fire: "\u653B\u64CA\uFF0F\u62B5\u92B7\u9375\u5DF2\u8A2D\u70BA [{key}]\u3002",
   keybinds_status_swapped: "\u7B2C {n} \u8ECC\u5DF2\u8A2D\u70BA [{key}]\uFF08\u5DF2\u8207\u7B2C {other} \u8ECC\u4E92\u63DB\uFF09\u3002",
-  keybinds_status_rejected_space: "SPACE \u5DF2\u4FDD\u7559\u7D66\u653B\u64CA\uFF0F\u62B5\u92B7\u9375\uFF0C\u8ACB\u6539\u9078\u5176\u4ED6\u6309\u9375\u3002",
+  keybinds_status_swapped_with_fire: "\u7B2C {n} \u8ECC\u5DF2\u8A2D\u70BA [{key}]\uFF08\u5DF2\u8207\u653B\u64CA\u9375\u4E92\u63DB\uFF09\u3002",
+  keybinds_status_fire_swapped_lane: "\u653B\u64CA\uFF0F\u62B5\u92B7\u9375\u5DF2\u8A2D\u70BA [{key}]\uFF08\u5DF2\u8207\u7B2C {other} \u8ECC\u4E92\u63DB\uFF09\u3002",
   keybinds_status_rejected_system: "\u7CFB\u7D71\u529F\u80FD\u9375\u7121\u6CD5\u7D81\u5B9A\uFF0C\u8ACB\u6539\u9078\u5176\u4ED6\u6309\u9375\u3002",
   keybinds_status_cancelled: "\u5DF2\u53D6\u6D88\u6309\u9375\u9304\u88FD\u3002",
   keybinds_status_preset: "\u5DF2\u5957\u7528 {preset} \u9810\u8A2D\u9375\u4F4D\u3002",
-  keybinds_status_reset: "\u5DF2\u6062\u5FA9\u9810\u8A2D\u9375\u4F4D D \xB7 F \xB7 J \xB7 K\u3002",
+  keybinds_status_reset: "\u5DF2\u6062\u5FA9\u9810\u8A2D\u9375\u4F4D D \xB7 F \xB7 J \xB7 K \uFF0B SPACE\u3002",
   st_locked_mixer: "4 \u8ECC\u7368\u7ACB\u97F3\u91CF\u6ED1\u687F",
   st_locked_mixer_desc: "\u5206\u5225\u5FAE\u8ABF\u4E3B\u97F3\u91CF\u3001\u80CC\u666F\u97F3\u6A02\u3001\u6253\u64CA\u97F3\u8207\u653B\u9632\u6230\u9B25\u97F3\u6548\u3002",
   st_locked_osz_mgr: "\u672C\u6A5F .osz \u66F2\u5305\u8207\u5FEB\u53D6\u7BA1\u7406",
@@ -6021,7 +6029,7 @@ var ZH_CN = {
   score_pure_pressure: "A\uFF1A\u7EAF\u5E72\u6270\u538B\u529B\uFF08\u4EC5\u7B97\u539F\u8C31\uFF09",
   score_junk_bonus: "B\uFF1AJunk \u52A0\u5206\uFF08\u5B9E\u9A8C\u6027\u5BF9\u7167\uFF09",
   opt_fire: "\u653B\u51FB\u53D1\u52A8\u6A21\u5F0F",
-  fire_manual: "\u624B\u52A8\u53D1\u52A8\uFF08Space\uFF09",
+  fire_manual: "\u624B\u52A8\u53D1\u52A8\uFF08\u653B\u51FB\u952E\uFF09",
   fire_hybrid: "\u6DF7\u5408\u6A21\u5F0F\uFF08\u4E34\u8FD1\u81EA\u52A8\u62B5\u6D88\uFF0B\u624B\u52A8\uFF09",
   fire_auto_phrase: "\u6BCF 4 \u5C0F\u8282\u81EA\u52A8\u53D1\u52A8",
   opt_hit_fx: "\u6253\u51FB\u89C6\u89C9\u7279\u6548",
@@ -6050,7 +6058,7 @@ var ZH_CN = {
   btn_open_calibration: "\u6253\u5F00\u5EF6\u8FDF\u6821\u51C6\u7A97\u53E3",
   btn_pause_calibration: "\u5EF6\u8FDF\u6821\u51C6\uFF08Offset\uFF09",
   calib_title: "\u5EF6\u8FDF\u4E0E\u540C\u6B65\u6821\u51C6",
-  calib_subtitle: "\u8DDF\u968F 120 BPM \u5B9A\u62CD\u6309 {keys} / Space \u6216\u70B9\u51FB\u8F68\u9053\u8BD5\u6253\uFF0C\u5B9E\u65F6\u6D4B\u91CF\u6572\u51FB\u5EF6\u8FDF\u3002",
+  calib_subtitle: "\u8DDF\u968F 120 BPM \u5B9A\u62CD\u6309 {keys} / {fire} \u6216\u70B9\u51FB\u8F68\u9053\u8BD5\u6253\uFF0C\u5B9E\u65F6\u6D4B\u91CF\u6572\u51FB\u5EF6\u8FDF\u3002",
   calib_instant_label: "\u5B9E\u65F6\u8BD5\u6253\u5EF6\u8FDF",
   calib_wait_tap: "\u8BF7\u8DDF\u62CD\u8BD5\u6253...",
   calib_avg_label: "\u5E73\u5747\u8BEF\u5DEE",
@@ -6130,7 +6138,7 @@ var ZH_CN = {
   hud_opp_stats: "\u539F\u8C31 {chart}% \u2022 \u8D44\u6E90 {bank}AP \u2022 \u5783\u573E\u6761 {queue}AP",
   hud_opp_defending: "\u5BF9\u624B\u6B63\u5728\u5E94\u5BF9\u4F60\u7684 JUNK\uFF08{count} \u9897\uFF09",
   hud_opp_combo_streak: "Combo {combo}  \uFF5C  \u8FDE\u6BB5 {streak}\u26A1",
-  hud_countdown_hint: "D  F  J  K \u6F14\u594F  \uFF0B  SPACE \u53D1\u52A8\u653B\u9632",
+  hud_countdown_hint: "{lanes} \u6F14\u594F  \uFF0B  {fire} \u53D1\u52A8\u653B\u9632",
   hud_shield_cancel: "\u62A4\u76FE\u62B5\u6D88 -{amount} AP",
   hud_early: "\u65E9 EARLY",
   hud_late: "\u665A LATE",
@@ -6249,26 +6257,30 @@ var ZH_CN = {
   st_reset_visual: "\u6062\u590D\u4E3B\u8DEF\u7EBF\u9ED8\u8BA4\u89C6\u89C9",
   st_dev_mode: "\u5F00\u53D1\u8005\u6A21\u5F0F\uFF08F2 \u8C03\u8BD5\u5E73\u8861\u6C99\u76D2\uFF09",
   st_dev_desc: "\u5728\u6A21\u62DF\u5BF9\u6218\u4E2D\u663E\u793A\u5E76\u542F\u7528 F2 \u5B9E\u65F6\u53C2\u6570\u8C03\u6574\u4E0E\u5783\u573E\u6CE8\u5165\u5DE5\u5177\u3002",
-  opt_keybinds: "\u81EA\u5B9A\u4E49\u6309\u952E\uFF084K \u8F68\u9053\uFF09",
+  opt_keybinds: "\u81EA\u5B9A\u4E49\u6309\u952E\uFF084K \u8F68\u9053\uFF0B\u653B\u51FB\u952E\uFF09",
   btn_open_keybinds: "\u8BBE\u7F6E\u6309\u952E",
   btn_pause_keybinds: "\u81EA\u5B9A\u4E49\u6309\u952E",
-  keybinds_title: "\u81EA\u5B9A\u4E49 4K \u6309\u952E",
-  keybinds_subtitle: "\u70B9\u51FB\u4EFB\u4E00\u8F68\u9053\u7684\u300C\u5F55\u5236\u300D\u6309\u94AE\u540E\u6309\u4E0B\u6B32\u7ED1\u5B9A\u7684\u6309\u952E\uFF1B\u6309 Esc \u53EF\u53D6\u6D88\u5F55\u5236\u3002",
+  keybinds_title: "\u81EA\u5B9A\u4E49\u6309\u952E",
+  keybinds_subtitle: "\u70B9\u51FB\u4EFB\u4E00\u8F68\u9053\u6216\u653B\u51FB\u952E\u7684\u300C\u5F55\u5236\u300D\u6309\u94AE\u540E\u6309\u4E0B\u6B32\u7ED1\u5B9A\u7684\u6309\u952E\uFF1B\u6309 Esc \u53EF\u53D6\u6D88\u5F55\u5236\u3002",
   keybinds_lane_label: "\u7B2C {n} \u8F68",
+  keybinds_fire_label: "\u653B\u51FB / \u62B5\u6D88\u7206\u53D1\u952E",
   keybinds_btn_record: "\u5F55\u5236",
   keybinds_btn_recording: "\u5F55\u5236\u4E2D...",
   keybinds_press_any: "\u8BF7\u6309\u952E",
   keybinds_presets_label: "\u5FEB\u901F\u9884\u8BBE",
   keybinds_btn_reset: "\u6062\u590D\u9ED8\u8BA4",
-  keybinds_status_idle: "\u653B\u51FB / \u62B5\u6D88\u7206\u53D1\u952E\uFF1ASPACE\uFF08\u56FA\u5B9A\uFF09\xB7 \u53EF\u76F4\u63A5\u6572\u51FB\u56DB\u4E2A\u6309\u952E\u6D4B\u8BD5\u3002",
+  keybinds_status_idle: "\u53EF\u76F4\u63A5\u6572\u51FB 4 \u8F68\u6309\u952E\u6216\u653B\u51FB\u952E\u5B9E\u65F6\u6D4B\u8BD5\u3002",
   keybinds_status_listening: "\u6B63\u5728\u5F55\u5236\u7B2C {n} \u8F68 \u2014 \u8BF7\u6309\u4E0B\u4EFB\u610F\u6309\u952E\uFF08\u6309 Esc \u53D6\u6D88\uFF09\u3002",
+  keybinds_status_listening_fire: "\u6B63\u5728\u5F55\u5236\u653B\u51FB\uFF0F\u62B5\u6D88\u952E \u2014 \u8BF7\u6309\u4E0B\u4EFB\u610F\u6309\u952E\uFF08\u6309 Esc \u53D6\u6D88\uFF09\u3002",
   keybinds_status_bound: "\u7B2C {n} \u8F68\u5DF2\u8BBE\u4E3A [{key}]\u3002",
+  keybinds_status_bound_fire: "\u653B\u51FB\uFF0F\u62B5\u6D88\u952E\u5DF2\u8BBE\u4E3A [{key}]\u3002",
   keybinds_status_swapped: "\u7B2C {n} \u8F68\u5DF2\u8BBE\u4E3A [{key}]\uFF08\u5DF2\u4E0E\u7B2C {other} \u8F68\u4E92\u6362\uFF09\u3002",
-  keybinds_status_rejected_space: "SPACE \u5DF2\u4FDD\u7559\u7ED9\u653B\u51FB\uFF0F\u62B5\u6D88\u952E\uFF0C\u8BF7\u6539\u9009\u5176\u4ED6\u6309\u952E\u3002",
+  keybinds_status_swapped_with_fire: "\u7B2C {n} \u8F68\u5DF2\u8BBE\u4E3A [{key}]\uFF08\u5DF2\u4E0E\u653B\u51FB\u952E\u4E92\u6362\uFF09\u3002",
+  keybinds_status_fire_swapped_lane: "\u653B\u51FB\uFF0F\u62B5\u6D88\u952E\u5DF2\u8BBE\u4E3A [{key}]\uFF08\u5DF2\u4E0E\u7B2C {other} \u8F68\u4E92\u6362\uFF09\u3002",
   keybinds_status_rejected_system: "\u7CFB\u7EDF\u529F\u80FD\u952E\u65E0\u6CD5\u7ED1\u5B9A\uFF0C\u8BF7\u6539\u9009\u5176\u4ED6\u6309\u952E\u3002",
   keybinds_status_cancelled: "\u5DF2\u53D6\u6D88\u6309\u952E\u5F55\u5236\u3002",
   keybinds_status_preset: "\u5DF2\u5E94\u7528 {preset} \u9884\u8BBE\u952E\u4F4D\u3002",
-  keybinds_status_reset: "\u5DF2\u6062\u590D\u9ED8\u8BA4\u952E\u4F4D D \xB7 F \xB7 J \xB7 K\u3002",
+  keybinds_status_reset: "\u5DF2\u6062\u590D\u9ED8\u8BA4\u952E\u4F4D D \xB7 F \xB7 J \xB7 K \uFF0B SPACE\u3002",
   st_locked_mixer: "4 \u8F68\u72EC\u7ACB\u97F3\u91CF\u6ED1\u5757",
   st_locked_mixer_desc: "\u5206\u522B\u5FAE\u8C03\u4E3B\u97F3\u91CF\u3001\u80CC\u666F\u97F3\u4E50\u3001\u6253\u51FB\u97F3\u4E0E\u653B\u9632\u6218\u6597\u97F3\u6548\u3002",
   st_locked_osz_mgr: "\u672C\u5730 .osz \u66F2\u5305\u4E0E\u7F13\u5B58\u7BA1\u7406",
@@ -7102,6 +7114,13 @@ var DEFAULT_LANE_KEYBINDS = [
   "KeyJ",
   "KeyK"
 ];
+var DEFAULT_FIRE_KEY = "Space";
+var DEFAULT_KEYBIND_CONFIG = {
+  lanes: [
+    ...DEFAULT_LANE_KEYBINDS
+  ],
+  fire: DEFAULT_FIRE_KEY
+};
 var KEYBIND_PRESETS = [
   {
     id: "dfjk",
@@ -7159,7 +7178,6 @@ var RESERVED_SYSTEM_CODES = /* @__PURE__ */ new Set([
 var FUNCTION_KEY_RE = /^F([1-9]|1[0-2])$/;
 function getKeyRejectionReason(code) {
   if (!code || code === "Unidentified") return "invalid";
-  if (code === "Space") return "reserved_space";
   if (RESERVED_SYSTEM_CODES.has(code) || FUNCTION_KEY_RE.test(code)) {
     return "reserved_system";
   }
@@ -7192,43 +7210,95 @@ function sanitizeLaneKeybinds(raw) {
     normalized[3]
   ];
 }
-function assignLaneKeybind(current, lane, code) {
+function sanitizeKeybindConfig(rawLanes, rawFire) {
+  const lanes = sanitizeLaneKeybinds(rawLanes);
+  if (typeof rawFire === "string" && isBindableKeyCode(rawFire) && !lanes.includes(rawFire)) {
+    return {
+      lanes,
+      fire: rawFire
+    };
+  }
+  if (!lanes.includes(DEFAULT_FIRE_KEY)) {
+    return {
+      lanes,
+      fire: DEFAULT_FIRE_KEY
+    };
+  }
+  return {
+    lanes: [
+      ...DEFAULT_LANE_KEYBINDS
+    ],
+    fire: DEFAULT_FIRE_KEY
+  };
+}
+function cloneConfig(c) {
+  return {
+    lanes: [
+      c.lanes[0],
+      c.lanes[1],
+      c.lanes[2],
+      c.lanes[3]
+    ],
+    fire: c.fire
+  };
+}
+function assignKeybind(current, target, code) {
+  const next = cloneConfig(current);
   const reason = getKeyRejectionReason(code);
-  const next = [
-    current[0],
-    current[1],
-    current[2],
-    current[3]
-  ];
   if (reason !== null) {
     return {
       accepted: false,
-      keybinds: next,
+      config: next,
       reason
     };
   }
-  if (current[lane] === code) {
+  const prevCode = target === "fire" ? current.fire : current.lanes[target];
+  if (prevCode === code) {
     return {
       accepted: true,
-      keybinds: next,
-      swappedWithLane: null
+      config: next,
+      swappedWith: null
     };
   }
-  const otherIdx = current.indexOf(code);
-  if (otherIdx !== -1 && otherIdx !== lane) {
-    next[otherIdx] = current[lane];
-    next[lane] = code;
-    return {
-      accepted: true,
-      keybinds: next,
-      swappedWithLane: otherIdx
-    };
+  let other = null;
+  for (let i = 0; i < 4; i++) {
+    if (target !== i && current.lanes[i] === code) {
+      other = i;
+      break;
+    }
   }
-  next[lane] = code;
+  if (other === null && target !== "fire" && current.fire === code) {
+    other = "fire";
+  }
+  if (target === "fire") {
+    next.fire = code;
+  } else {
+    next.lanes[target] = code;
+  }
+  if (other !== null) {
+    if (other === "fire") {
+      next.fire = prevCode;
+    } else {
+      next.lanes[other] = prevCode;
+    }
+  }
   return {
     accepted: true,
-    keybinds: next,
-    swappedWithLane: null
+    config: next,
+    swappedWith: other
+  };
+}
+function applyLanePreset(current, presetKeys) {
+  const lanes = [
+    presetKeys[0],
+    presetKeys[1],
+    presetKeys[2],
+    presetKeys[3]
+  ];
+  const fire = lanes.includes(current.fire) ? DEFAULT_FIRE_KEY : current.fire;
+  return {
+    lanes,
+    fire
   };
 }
 function buildKeyToLaneMap(keybinds) {
@@ -7246,6 +7316,7 @@ function getLaneForKeyCode(keybinds, code) {
   return void 0;
 }
 var KEY_CODE_LABELS = {
+  Space: "SPACE",
   Comma: ",",
   Period: ".",
   Slash: "/",
@@ -7287,6 +7358,9 @@ function getLaneKeyLabels(keybinds) {
 }
 function formatKeybindsSummary(keybinds, separator = " \xB7 ") {
   return getLaneKeyLabels(keybinds).join(separator);
+}
+function formatAllKeybindsSummary(config) {
+  return `${formatKeybindsSummary(config.lanes)} + ${formatKeyCodeLabel(config.fire)}`;
 }
 function keybindsEqual(a, b) {
   return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
@@ -7851,7 +7925,8 @@ var CalibrationModal = class {
       }
       const st = this.callbacks.getState();
       const keybinds = st.keybinds ?? DEFAULT_LANE_KEYBINDS;
-      if (getLaneForKeyCode(keybinds, e.code) !== void 0 || e.code === "Space") {
+      const fireKey = st.fireKey ?? DEFAULT_FIRE_KEY;
+      if (getLaneForKeyCode(keybinds, e.code) !== void 0 || e.code === fireKey) {
         e.preventDefault();
         e.stopImmediatePropagation();
         if (e.repeat) return;
@@ -7866,7 +7941,8 @@ var CalibrationModal = class {
       if (!this.isOpen) return;
       const st = this.callbacks.getState();
       const keybinds = st.keybinds ?? DEFAULT_LANE_KEYBINDS;
-      if (getLaneForKeyCode(keybinds, e.code) !== void 0 || e.code === "Space") {
+      const fireKey = st.fireKey ?? DEFAULT_FIRE_KEY;
+      if (getLaneForKeyCode(keybinds, e.code) !== void 0 || e.code === fireKey) {
         e.preventDefault();
         e.stopImmediatePropagation();
         this.heldLane = false;
@@ -8114,9 +8190,11 @@ var CalibrationModal = class {
     const st = this.callbacks.getState();
     const loc = st.locale;
     const keybinds = st.keybinds ?? DEFAULT_LANE_KEYBINDS;
+    const fireKey = st.fireKey ?? DEFAULT_FIRE_KEY;
     if (this.subtitleEl) {
       this.subtitleEl.textContent = t(loc, "calib_subtitle", {
-        keys: formatKeybindsSummary(keybinds, " / ")
+        keys: formatKeybindsSummary(keybinds, " / "),
+        fire: formatKeyCodeLabel(fireKey)
       });
     }
     this.inputValEl.textContent = formatSignedMs(st.inputOffsetMs, 0);
@@ -8462,7 +8540,8 @@ var InputManager = class {
   activeKeys;
   enabled;
   keyToLane;
-  constructor(callbacks, initialKeybinds = DEFAULT_LANE_KEYBINDS) {
+  fireKeyCode;
+  constructor(callbacks, initialKeybinds2 = DEFAULT_KEYBIND_CONFIG) {
     this.callbacks = callbacks;
     this.activeKeys = /* @__PURE__ */ new Set();
     this.enabled = false;
@@ -8489,7 +8568,7 @@ var InputManager = class {
         this.callbacks.onLaneDown(lane, e.timeStamp);
         return;
       }
-      if (e.code === "Space") {
+      if (e.code === this.fireKeyCode) {
         e.preventDefault();
         this.callbacks.onFire(e.timeStamp);
       }
@@ -8503,11 +8582,13 @@ var InputManager = class {
         this.callbacks.onLaneUp(lane, e.timeStamp);
       }
     };
-    this.keyToLane = buildKeyToLaneMap(initialKeybinds);
+    this.keyToLane = buildKeyToLaneMap(initialKeybinds2.lanes);
+    this.fireKeyCode = initialKeybinds2.fire;
   }
-  setKeybinds(keybinds) {
+  setKeybinds(config) {
     this.releaseAll();
-    this.keyToLane = buildKeyToLaneMap(keybinds);
+    this.keyToLane = buildKeyToLaneMap(config.lanes);
+    this.fireKeyCode = config.fire;
   }
   attach() {
     window.addEventListener("keydown", this.handleKeyDown);
@@ -8545,9 +8626,10 @@ var KeybindsModal = class {
   dialogEl;
   callbacks;
   isOpen;
-  recordingLane;
+  recordingTarget;
   suppressNextCancel;
   heldLanes;
+  heldFire;
   statusFeedback;
   slotEls;
   laneLabelEls;
@@ -8555,13 +8637,19 @@ var KeybindsModal = class {
   keyCodeEls;
   recordBtnEls;
   recordTextEls;
+  fireSlotEl;
+  fireLabelEl;
+  fireKeyTextEl;
+  fireKeyCodeEl;
+  fireRecordBtnEl;
+  fireRecordTextEl;
   presetBtnEls;
   statusEl;
   constructor(dialogEl, callbacks) {
     this.dialogEl = dialogEl;
     this.callbacks = callbacks;
     this.isOpen = false;
-    this.recordingLane = null;
+    this.recordingTarget = null;
     this.suppressNextCancel = false;
     this.heldLanes = [
       false,
@@ -8569,6 +8657,7 @@ var KeybindsModal = class {
       false,
       false
     ];
+    this.heldFire = false;
     this.statusFeedback = {
       kind: "idle"
     };
@@ -8587,11 +8676,12 @@ var KeybindsModal = class {
         false,
         false
       ];
+      this.heldFire = false;
       this.syncPressedState();
     };
     this.handleKeyDown = (e) => {
       if (!this.isModalOpen()) return;
-      if (this.recordingLane !== null) {
+      if (this.recordingTarget !== null) {
         e.preventDefault();
         e.stopImmediatePropagation();
         if (e.repeat) return;
@@ -8600,7 +8690,7 @@ var KeybindsModal = class {
           window.setTimeout(() => {
             this.suppressNextCancel = false;
           }, 0);
-          this.recordingLane = null;
+          this.recordingTarget = null;
           this.statusFeedback = {
             kind: "cancelled"
           };
@@ -8608,32 +8698,32 @@ var KeybindsModal = class {
           return;
         }
         const st2 = this.callbacks.getState();
-        const targetLane = this.recordingLane;
-        const result = assignLaneKeybind(st2.keybinds, targetLane, e.code);
+        const target = this.recordingTarget;
+        const result = assignKeybind(st2.keybinds, target, e.code);
         if (!result.accepted) {
           this.statusFeedback = {
-            kind: result.reason === "reserved_space" ? "rejected_space" : "rejected_system"
+            kind: "rejected_system"
           };
           this.syncUI();
           return;
         }
-        this.recordingLane = null;
+        this.recordingTarget = null;
         const label = formatKeyCodeLabel(e.code);
-        if (result.swappedWithLane !== null) {
+        if (result.swappedWith !== null) {
           this.statusFeedback = {
             kind: "swapped",
-            lane: targetLane,
+            target,
             label,
-            otherLane: result.swappedWithLane
+            other: result.swappedWith
           };
         } else {
           this.statusFeedback = {
             kind: "bound",
-            lane: targetLane,
+            target,
             label
           };
         }
-        this.callbacks.onChangeKeybinds(result.keybinds);
+        this.callbacks.onChangeKeybinds(result.config);
         this.syncUI();
         return;
       }
@@ -8642,7 +8732,7 @@ var KeybindsModal = class {
         return;
       }
       const st = this.callbacks.getState();
-      const lane = getLaneForKeyCode(st.keybinds, e.code);
+      const lane = getLaneForKeyCode(st.keybinds.lanes, e.code);
       if (lane !== void 0) {
         e.preventDefault();
         e.stopPropagation();
@@ -8650,17 +8740,35 @@ var KeybindsModal = class {
           this.heldLanes[lane] = true;
           this.syncPressedState();
         }
+        return;
+      }
+      if (e.code === st.keybinds.fire) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!this.heldFire) {
+          this.heldFire = true;
+          this.syncPressedState();
+        }
       }
     };
     this.handleKeyUp = (e) => {
-      if (!this.isModalOpen() || this.recordingLane !== null) return;
+      if (!this.isModalOpen() || this.recordingTarget !== null) return;
       const st = this.callbacks.getState();
-      const lane = getLaneForKeyCode(st.keybinds, e.code);
+      const lane = getLaneForKeyCode(st.keybinds.lanes, e.code);
       if (lane !== void 0) {
         e.preventDefault();
         e.stopPropagation();
         if (this.heldLanes[lane]) {
           this.heldLanes[lane] = false;
+          this.syncPressedState();
+        }
+        return;
+      }
+      if (e.code === st.keybinds.fire) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (this.heldFire) {
+          this.heldFire = false;
           this.syncPressedState();
         }
       }
@@ -8673,6 +8781,12 @@ var KeybindsModal = class {
       this.recordBtnEls.push(dialogEl.querySelector(`button[data-record-lane="${i}"]`));
       this.recordTextEls.push(dialogEl.querySelector(`[data-record-text="${i}"]`));
     }
+    this.fireSlotEl = dialogEl.querySelector('[data-bind-target="fire"]');
+    this.fireLabelEl = dialogEl.querySelector("[data-fire-label]");
+    this.fireKeyTextEl = dialogEl.querySelector('[data-key-text="fire"]');
+    this.fireKeyCodeEl = dialogEl.querySelector('[data-key-code="fire"]');
+    this.fireRecordBtnEl = dialogEl.querySelector('button[data-record-target="fire"]');
+    this.fireRecordTextEl = dialogEl.querySelector('[data-record-text="fire"]');
     this.presetBtnEls = Array.from(dialogEl.querySelectorAll("button[data-keybind-preset]"));
     this.statusEl = dialogEl.querySelector("#keybinds-status");
     this.bindEvents();
@@ -8699,42 +8813,52 @@ var KeybindsModal = class {
         this.toggleRecording(lane);
       });
     });
+    this.fireRecordBtnEl.addEventListener("click", () => {
+      this.fireRecordBtnEl.blur();
+      this.toggleRecording("fire");
+    });
+    this.dialogEl.querySelector('button[data-keycap-target="fire"]')?.addEventListener("click", (e) => {
+      e.currentTarget.blur();
+      this.toggleRecording("fire");
+    });
     this.presetBtnEls.forEach((btn) => {
       btn.addEventListener("click", () => {
         btn.blur();
         const presetId = btn.dataset.keybindPreset;
         const preset = KEYBIND_PRESETS.find((p) => p.id === presetId);
         if (!preset) return;
-        this.recordingLane = null;
+        const st = this.callbacks.getState();
+        this.recordingTarget = null;
         this.statusFeedback = {
           kind: "preset",
           label: preset.label
         };
-        this.callbacks.onChangeKeybinds([
-          ...preset.keys
-        ]);
+        this.callbacks.onChangeKeybinds(applyLanePreset(st.keybinds, preset.keys));
         this.syncUI();
       });
     });
     this.dialogEl.querySelector("#btn-keybinds-reset")?.addEventListener("click", (e) => {
       e.currentTarget.blur();
-      this.recordingLane = null;
+      this.recordingTarget = null;
       this.statusFeedback = {
         kind: "reset"
       };
-      this.callbacks.onChangeKeybinds([
-        ...DEFAULT_LANE_KEYBINDS
-      ]);
+      this.callbacks.onChangeKeybinds({
+        lanes: [
+          ...DEFAULT_LANE_KEYBINDS
+        ],
+        fire: DEFAULT_FIRE_KEY
+      });
       this.syncUI();
     });
     this.dialogEl.addEventListener("cancel", (e) => {
-      if (this.recordingLane !== null || this.suppressNextCancel) {
+      if (this.recordingTarget !== null || this.suppressNextCancel) {
         e.preventDefault();
       }
     });
     this.dialogEl.addEventListener("close", () => {
       this.isOpen = false;
-      this.recordingLane = null;
+      this.recordingTarget = null;
       this.suppressNextCancel = false;
       this.heldLanes = [
         false,
@@ -8742,6 +8866,7 @@ var KeybindsModal = class {
         false,
         false
       ];
+      this.heldFire = false;
       this.dialogEl.returnValue = "";
       this.syncPressedState();
       this.callbacks.onClose?.();
@@ -8766,23 +8891,24 @@ var KeybindsModal = class {
     window.addEventListener("keyup", this.handleKeyUp, true);
     window.addEventListener("blur", this.handleBlur);
   }
-  toggleRecording(lane) {
+  toggleRecording(target) {
     this.heldLanes = [
       false,
       false,
       false,
       false
     ];
-    if (this.recordingLane === lane) {
-      this.recordingLane = null;
+    this.heldFire = false;
+    if (this.recordingTarget === target) {
+      this.recordingTarget = null;
       this.statusFeedback = {
         kind: "cancelled"
       };
     } else {
-      this.recordingLane = lane;
+      this.recordingTarget = target;
       this.statusFeedback = {
         kind: "listening",
-        lane
+        target
       };
     }
     this.syncUI();
@@ -8792,7 +8918,7 @@ var KeybindsModal = class {
   handleKeyUp;
   open() {
     if (this.isModalOpen()) return;
-    this.recordingLane = null;
+    this.recordingTarget = null;
     this.suppressNextCancel = false;
     this.heldLanes = [
       false,
@@ -8800,6 +8926,7 @@ var KeybindsModal = class {
       false,
       false
     ];
+    this.heldFire = false;
     this.statusFeedback = {
       kind: "idle"
     };
@@ -8811,7 +8938,7 @@ var KeybindsModal = class {
     this.syncUI();
   }
   close() {
-    this.recordingLane = null;
+    this.recordingTarget = null;
     if (this.dialogEl.open) {
       this.dialogEl.close();
     } else {
@@ -8825,14 +8952,15 @@ var KeybindsModal = class {
     for (let i = 0; i < 4; i++) {
       this.slotEls[i]?.classList.toggle("is-pressed", this.heldLanes[i]);
     }
+    this.fireSlotEl?.classList.toggle("is-pressed", this.heldFire);
   }
   syncUI() {
     const st = this.callbacks.getState();
     const loc = st.locale;
-    const keys = st.keybinds;
+    const { lanes, fire } = st.keybinds;
     for (let i = 0; i < 4; i++) {
-      const isRecording = this.recordingLane === i;
-      const code = keys[i];
+      const isRecording = this.recordingTarget === i;
+      const code = lanes[i];
       const label = formatKeyCodeLabel(code);
       this.slotEls[i].classList.toggle("is-recording", isRecording);
       this.slotEls[i].classList.toggle("is-pressed", !isRecording && this.heldLanes[i]);
@@ -8847,9 +8975,19 @@ var KeybindsModal = class {
       recBtn.setAttribute("aria-pressed", String(isRecording));
       this.recordTextEls[i].textContent = t(loc, isRecording ? "keybinds_btn_recording" : "keybinds_btn_record");
     }
+    const isRecordingFire = this.recordingTarget === "fire";
+    this.fireSlotEl.classList.toggle("is-recording", isRecordingFire);
+    this.fireSlotEl.classList.toggle("is-pressed", !isRecordingFire && this.heldFire);
+    this.fireLabelEl.textContent = t(loc, "keybinds_fire_label");
+    this.fireKeyTextEl.textContent = isRecordingFire ? t(loc, "keybinds_press_any") : formatKeyCodeLabel(fire);
+    this.fireKeyTextEl.classList.toggle("is-prompt", isRecordingFire);
+    this.fireKeyCodeEl.textContent = isRecordingFire ? "ESC" : fire;
+    this.fireRecordBtnEl.classList.toggle("is-recording", isRecordingFire);
+    this.fireRecordBtnEl.setAttribute("aria-pressed", String(isRecordingFire));
+    this.fireRecordTextEl.textContent = t(loc, isRecordingFire ? "keybinds_btn_recording" : "keybinds_btn_record");
     this.presetBtnEls.forEach((btn) => {
       const preset = KEYBIND_PRESETS.find((p) => p.id === btn.dataset.keybindPreset);
-      btn.classList.toggle("active", Boolean(preset && keybindsEqual(preset.keys, keys)));
+      btn.classList.toggle("active", Boolean(preset && keybindsEqual(preset.keys, lanes)));
     });
     this.renderStatus(loc);
   }
@@ -8862,29 +9000,39 @@ var KeybindsModal = class {
         text = t(loc, "keybinds_status_idle");
         break;
       case "listening":
-        text = t(loc, "keybinds_status_listening", {
-          n: fb.lane + 1
+        text = fb.target === "fire" ? t(loc, "keybinds_status_listening_fire") : t(loc, "keybinds_status_listening", {
+          n: fb.target + 1
         });
         toneClass = "is-listening";
         break;
       case "bound":
-        text = t(loc, "keybinds_status_bound", {
-          n: fb.lane + 1,
+        text = fb.target === "fire" ? t(loc, "keybinds_status_bound_fire", {
+          key: fb.label
+        }) : t(loc, "keybinds_status_bound", {
+          n: fb.target + 1,
           key: fb.label
         });
         toneClass = "is-ok";
         break;
       case "swapped":
-        text = t(loc, "keybinds_status_swapped", {
-          n: fb.lane + 1,
-          key: fb.label,
-          other: fb.otherLane + 1
-        });
+        if (fb.target === "fire" && fb.other !== "fire") {
+          text = t(loc, "keybinds_status_fire_swapped_lane", {
+            key: fb.label,
+            other: fb.other + 1
+          });
+        } else if (fb.target !== "fire" && fb.other === "fire") {
+          text = t(loc, "keybinds_status_swapped_with_fire", {
+            n: fb.target + 1,
+            key: fb.label
+          });
+        } else if (fb.target !== "fire" && fb.other !== "fire") {
+          text = t(loc, "keybinds_status_swapped", {
+            n: fb.target + 1,
+            key: fb.label,
+            other: fb.other + 1
+          });
+        }
         toneClass = "is-ok";
-        break;
-      case "rejected_space":
-        text = t(loc, "keybinds_status_rejected_space");
-        toneClass = "is-error";
         break;
       case "rejected_system":
         text = t(loc, "keybinds_status_rejected_system");
@@ -9506,6 +9654,7 @@ var BattleRenderer = class {
     ctx.fillText(`\u26A1${p0.combatStreak}`, c1X + colW / 2, chY + 32);
     ctx.fillText(`\u26A1${p1.combatStreak}`, c2X + colW / 2, chY + 32);
     const spY = playTop + playH - 14;
+    const fireKeyTag = `[${opts.fireKeyLabel ?? "SPACE"}]`;
     const youTier = you.attackBank >= 11 ? "overdrive" : you.attackBank >= 6 ? "assault" : "skirmish";
     ctx.font = `900 10px ${FONT_MONO2}`;
     ctx.textAlign = "center";
@@ -9514,11 +9663,11 @@ var BattleRenderer = class {
       ctx.fillText(t(opts.locale, "hud_locked"), w / 2, spY);
     } else if (you.canFireDefensive) {
       ctx.fillStyle = C3.volt;
-      const lbl = `${t(opts.locale, "hud_space_key")} ${t(opts.locale, "hud_space_cancel")}`;
+      const lbl = `${fireKeyTag} ${t(opts.locale, "hud_space_cancel")}`;
       ctx.fillText(isLeftYou ? `\u25C0 ${lbl}` : `${lbl} \u25B6`, w / 2, spY);
     } else if (you.canFireOffensive) {
       ctx.fillStyle = TIER_COLORS[youTier];
-      const lbl = `${t(opts.locale, "hud_space_key")} ${t(opts.locale, `hud_tier_${youTier}`)}`;
+      const lbl = `${fireKeyTag} ${t(opts.locale, `hud_tier_${youTier}`)}`;
       ctx.fillText(isLeftYou ? `\u25C0 ${lbl}` : `${lbl} \u25B6`, w / 2, spY);
     } else {
       ctx.fillStyle = C3.muted;
@@ -10022,7 +10171,15 @@ var BattleRenderer = class {
     ctx.fillText(sec > 0 ? String(sec) : "GO!", highwayX + highwayW / 2, playTop + playH * 0.48);
     ctx.font = `700 12px ${FONT_MONO2}`;
     ctx.fillStyle = "#cbd5e1";
-    ctx.fillText(t(opts.locale, "hud_countdown_hint"), highwayX + highwayW / 2, playTop + playH * 0.56);
+    ctx.fillText(t(opts.locale, "hud_countdown_hint", {
+      lanes: (opts.keyLabels ?? [
+        "D",
+        "F",
+        "J",
+        "K"
+      ]).join("  "),
+      fire: opts.fireKeyLabel ?? "SPACE"
+    }), highwayX + highwayW / 2, playTop + playH * 0.56);
     ctx.restore();
   }
 };
@@ -10704,12 +10861,14 @@ function savePrefs(s) {
       fireMode: s.fireMode,
       devMode: s.devMode,
       visual: s.visual,
-      keybinds: s.keybinds
+      keybinds: s.keybinds,
+      fireKey: s.fireKey
     }));
   } catch {
   }
 }
 var savedPrefs = loadSavedPrefs();
+var initialKeybinds = sanitizeKeybindConfig(savedPrefs.keybinds, savedPrefs.fireKey);
 var settings = {
   locale: detectInitialLocale(),
   p1SongId: "neon_pulse",
@@ -10728,7 +10887,8 @@ var settings = {
   muted: false,
   devMode: savedPrefs.devMode ?? true,
   visual: sanitizeVisualTuning(savedPrefs.visual),
-  keybinds: sanitizeLaneKeybinds(savedPrefs.keybinds)
+  keybinds: initialKeybinds.lanes,
+  fireKey: initialKeybinds.fire
 };
 var currentScreen = "title";
 var activeMatchPlayerIndex = getPlayerIndexForSide(settings.visual.playerSide);
@@ -11608,17 +11768,17 @@ function syncCalibrationSummary() {
   }
 }
 function syncKeybindsSummary() {
-  const summary = formatKeybindsSummary(settings.keybinds);
+  const summary = formatAllKeybindsSummary({
+    lanes: settings.keybinds,
+    fire: settings.fireKey
+  });
   for (const id of [
     "lobby-keybinds-summary",
-    "settings-keybinds-summary"
+    "settings-keybinds-summary",
+    "title-keybind-hint"
   ]) {
     const el = document.getElementById(id);
     if (el) el.textContent = summary;
-  }
-  const titleHint = document.getElementById("title-keybind-hint");
-  if (titleHint) {
-    titleHint.textContent = `${summary} + SPACE`;
   }
 }
 function toggleHitsound(forced) {
@@ -11689,7 +11849,8 @@ function gameLoop() {
       backgroundImage: activeBackgroundImage,
       visualTuning: settings.visual,
       interactiveYou: !settings.watchMode && !replayPlaybackEvents,
-      keyLabels: getLaneKeyLabels(settings.keybinds)
+      keyLabels: getLaneKeyLabels(settings.keybinds),
+      fireKeyLabel: formatKeyCodeLabel(settings.fireKey)
     });
     debugPanel?.update(snapshot, activeConfig);
     if (snapshot.finished && snapshot.result) {
@@ -11804,7 +11965,8 @@ function init() {
       upscroll: settings.upscroll,
       noteSkin: settings.visual.noteSkin,
       playerSide: settings.visual.playerSide,
-      keybinds: settings.keybinds
+      keybinds: settings.keybinds,
+      fireKey: settings.fireKey
     }),
     onChangeInputOffset: (nextMs) => {
       settings.inputOffsetMs = nextMs;
@@ -11852,12 +12014,16 @@ function init() {
   keybindsModal = new KeybindsModal(keybindsEl, {
     getState: () => ({
       locale: settings.locale,
-      keybinds: settings.keybinds,
+      keybinds: {
+        lanes: settings.keybinds,
+        fire: settings.fireKey
+      },
       playerSide: settings.visual.playerSide
     }),
-    onChangeKeybinds: (nextKeybinds) => {
-      settings.keybinds = nextKeybinds;
-      inputManager?.setKeybinds(nextKeybinds);
+    onChangeKeybinds: (nextConfig) => {
+      settings.keybinds = nextConfig.lanes;
+      settings.fireKey = nextConfig.fire;
+      inputManager?.setKeybinds(nextConfig);
       savePrefs(settings);
       syncKeybindsSummary();
       scrollModal?.syncUI();
@@ -11887,7 +12053,10 @@ function init() {
     onToggleDebug: () => {
       if (settings.devMode) debugPanel?.toggle();
     }
-  }, settings.keybinds);
+  }, {
+    lanes: settings.keybinds,
+    fire: settings.fireKey
+  });
   inputManager.attach();
   document.getElementById("btn-pause")?.addEventListener("click", () => togglePause());
   document.getElementById("btn-debug")?.addEventListener("click", () => {

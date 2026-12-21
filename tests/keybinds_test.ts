@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_FIRE_KEY,
+  DEFAULT_KEYBIND_CONFIG,
   DEFAULT_LANE_KEYBINDS,
   KEYBIND_PRESETS,
+  type KeybindConfig,
   type LaneKeybinds,
-  assignLaneKeybind,
+  applyLanePreset,
+  assignKeybind,
   buildKeyToLaneMap,
+  formatAllKeybindsSummary,
   formatKeyCodeLabel,
   formatKeybindsSummary,
   getKeyRejectionReason,
@@ -12,11 +17,17 @@ import {
   getLaneKeyLabels,
   isBindableKeyCode,
   keybindsEqual,
+  sanitizeKeybindConfig,
   sanitizeLaneKeybinds,
 } from '../src/web/keybinds.ts';
 
-Deno.test('keybinds: defaults and presets are valid and distinct 4K layouts', () => {
+Deno.test('keybinds: defaults and presets are valid and distinct 4K + fire layouts', () => {
   assert.deepEqual(DEFAULT_LANE_KEYBINDS, ['KeyD', 'KeyF', 'KeyJ', 'KeyK']);
+  assert.equal(DEFAULT_FIRE_KEY, 'Space');
+  assert.deepEqual(DEFAULT_KEYBIND_CONFIG, {
+    lanes: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'],
+    fire: 'Space',
+  });
   assert.equal(KEYBIND_PRESETS.length, 3);
   for (const preset of KEYBIND_PRESETS) {
     assert.equal(preset.keys.length, 4);
@@ -27,8 +38,7 @@ Deno.test('keybinds: defaults and presets are valid and distinct 4K layouts', ()
   }
 });
 
-Deno.test('keybinds: getKeyRejectionReason blocks Space and reserved system keys while allowing gameplay keys', () => {
-  assert.equal(getKeyRejectionReason('Space'), 'reserved_space');
+Deno.test('keybinds: getKeyRejectionReason blocks reserved system keys while allowing Space and gameplay keys', () => {
   assert.equal(getKeyRejectionReason('Escape'), 'reserved_system');
   assert.equal(getKeyRejectionReason('F2'), 'reserved_system');
   assert.equal(getKeyRejectionReason('F12'), 'reserved_system');
@@ -42,6 +52,7 @@ Deno.test('keybinds: getKeyRejectionReason blocks Space and reserved system keys
 
   for (
     const ok of [
+      'Space',
       'KeyA',
       'KeyZ',
       'Digit1',
@@ -61,67 +72,119 @@ Deno.test('keybinds: getKeyRejectionReason blocks Space and reserved system keys
   }
 });
 
-Deno.test('keybinds: sanitizeLaneKeybinds preserves valid layouts and falls back on malformed/duplicate/reserved inputs', () => {
+Deno.test('keybinds: sanitizeLaneKeybinds and sanitizeKeybindConfig handle valid, migrated, colliding, and corrupt data', () => {
   const custom: LaneKeybinds = ['KeyA', 'KeyS', 'Period', 'Slash'];
   assert.deepEqual(sanitizeLaneKeybinds(custom), custom);
 
-  // Duplicates
+  // Duplicates / wrong length / reserved / non-array
   assert.deepEqual(sanitizeLaneKeybinds(['KeyD', 'KeyD', 'KeyJ', 'KeyK']), DEFAULT_LANE_KEYBINDS);
-  // Wrong length
   assert.deepEqual(sanitizeLaneKeybinds(['KeyD', 'KeyF', 'KeyJ']), DEFAULT_LANE_KEYBINDS);
-  // Reserved Space / Escape / F2
-  assert.deepEqual(sanitizeLaneKeybinds(['Space', 'KeyF', 'KeyJ', 'KeyK']), DEFAULT_LANE_KEYBINDS);
   assert.deepEqual(sanitizeLaneKeybinds(['KeyD', 'Escape', 'KeyJ', 'KeyK']), DEFAULT_LANE_KEYBINDS);
   assert.deepEqual(sanitizeLaneKeybinds(['KeyD', 'KeyF', 'F2', 'KeyK']), DEFAULT_LANE_KEYBINDS);
-  // Non-array
   assert.deepEqual(sanitizeLaneKeybinds(null), DEFAULT_LANE_KEYBINDS);
-  assert.deepEqual(sanitizeLaneKeybinds(undefined), DEFAULT_LANE_KEYBINDS);
   assert.deepEqual(sanitizeLaneKeybinds('DFJK'), DEFAULT_LANE_KEYBINDS);
+
+  // Full 5-key valid config
+  assert.deepEqual(sanitizeKeybindConfig(custom, 'KeyV'), { lanes: custom, fire: 'KeyV' });
+
+  // Backwards-compatible migration when fireKey was not yet stored
+  assert.deepEqual(sanitizeKeybindConfig(custom, undefined), { lanes: custom, fire: 'Space' });
+
+  // Fire colliding with a lane falls back to Space (when Space is free)
+  assert.deepEqual(sanitizeKeybindConfig(custom, 'KeyA'), { lanes: custom, fire: 'Space' });
+
+  // If a lane holds Space and fire is invalid/colliding, fall back to full default config
+  assert.deepEqual(
+    sanitizeKeybindConfig(['Space', 'KeyF', 'KeyJ', 'KeyK'], 'Space'),
+    DEFAULT_KEYBIND_CONFIG,
+  );
+  // If a lane holds Space and fire is a valid distinct key, preserve both
+  assert.deepEqual(sanitizeKeybindConfig(['Space', 'KeyF', 'KeyJ', 'KeyK'], 'KeyV'), {
+    lanes: ['Space', 'KeyF', 'KeyJ', 'KeyK'],
+    fire: 'KeyV',
+  });
 });
 
-Deno.test('keybinds: assignLaneKeybind rebinds, auto-swaps duplicates, handles same key, and rejects reserved keys', () => {
-  // Normal rebind
-  const r1 = assignLaneKeybind(DEFAULT_LANE_KEYBINDS, 0, 'KeyA');
+Deno.test('keybinds: assignKeybind handles lane/fire rebinds, 5-way swaps, same-key confirm, and rejections', () => {
+  // Normal lane rebind
+  const r1 = assignKeybind(DEFAULT_KEYBIND_CONFIG, 0, 'KeyA');
   assert.equal(r1.accepted, true);
   if (r1.accepted) {
-    assert.deepEqual(r1.keybinds, ['KeyA', 'KeyF', 'KeyJ', 'KeyK']);
-    assert.equal(r1.swappedWithLane, null);
+    assert.deepEqual(r1.config, { lanes: ['KeyA', 'KeyF', 'KeyJ', 'KeyK'], fire: 'Space' });
+    assert.equal(r1.swappedWith, null);
   }
 
-  // Duplicate key auto-swaps with existing lane
-  const r2 = assignLaneKeybind(DEFAULT_LANE_KEYBINDS, 0, 'KeyJ');
+  // Normal fire rebind
+  const rFire = assignKeybind(DEFAULT_KEYBIND_CONFIG, 'fire', 'KeyV');
+  assert.equal(rFire.accepted, true);
+  if (rFire.accepted) {
+    assert.deepEqual(rFire.config, { lanes: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'], fire: 'KeyV' });
+    assert.equal(rFire.swappedWith, null);
+  }
+
+  // Lane <-> Lane swap
+  const r2 = assignKeybind(DEFAULT_KEYBIND_CONFIG, 0, 'KeyJ');
   assert.equal(r2.accepted, true);
   if (r2.accepted) {
-    assert.deepEqual(r2.keybinds, ['KeyJ', 'KeyF', 'KeyD', 'KeyK']);
-    assert.equal(r2.swappedWithLane, 2);
+    assert.deepEqual(r2.config, { lanes: ['KeyJ', 'KeyF', 'KeyD', 'KeyK'], fire: 'Space' });
+    assert.equal(r2.swappedWith, 2);
   }
 
-  // Rebinding to the exact same key succeeds with no swap
-  const r3 = assignLaneKeybind(DEFAULT_LANE_KEYBINDS, 1, 'KeyF');
+  // Lane <-> Fire swap (assigning Space to lane 0 moves KeyD to fire)
+  const r3 = assignKeybind(DEFAULT_KEYBIND_CONFIG, 0, 'Space');
   assert.equal(r3.accepted, true);
   if (r3.accepted) {
-    assert.deepEqual(r3.keybinds, DEFAULT_LANE_KEYBINDS);
-    assert.equal(r3.swappedWithLane, null);
+    assert.deepEqual(r3.config, { lanes: ['Space', 'KeyF', 'KeyJ', 'KeyK'], fire: 'KeyD' });
+    assert.equal(r3.swappedWith, 'fire');
   }
 
-  // Rejecting reserved Space leaves layout untouched
-  const r4 = assignLaneKeybind(DEFAULT_LANE_KEYBINDS, 3, 'Space');
-  assert.equal(r4.accepted, false);
-  if (!r4.accepted) {
-    assert.equal(r4.reason, 'reserved_space');
-    assert.deepEqual(r4.keybinds, DEFAULT_LANE_KEYBINDS);
+  // Fire <-> Lane swap (assigning KeyF to fire moves Space to lane 1)
+  const r4 = assignKeybind(DEFAULT_KEYBIND_CONFIG, 'fire', 'KeyF');
+  assert.equal(r4.accepted, true);
+  if (r4.accepted) {
+    assert.deepEqual(r4.config, { lanes: ['KeyD', 'Space', 'KeyJ', 'KeyK'], fire: 'KeyF' });
+    assert.equal(r4.swappedWith, 1);
   }
 
-  // Rejecting reserved F2 leaves layout untouched
-  const r5 = assignLaneKeybind(DEFAULT_LANE_KEYBINDS, 2, 'F2');
-  assert.equal(r5.accepted, false);
-  if (!r5.accepted) {
-    assert.equal(r5.reason, 'reserved_system');
-    assert.deepEqual(r5.keybinds, DEFAULT_LANE_KEYBINDS);
+  // Same key confirms without swap
+  const r5 = assignKeybind(DEFAULT_KEYBIND_CONFIG, 'fire', 'Space');
+  assert.equal(r5.accepted, true);
+  if (r5.accepted) {
+    assert.deepEqual(r5.config, DEFAULT_KEYBIND_CONFIG);
+    assert.equal(r5.swappedWith, null);
   }
+
+  // Rejecting reserved F2 leaves config untouched
+  const r6 = assignKeybind(DEFAULT_KEYBIND_CONFIG, 'fire', 'F2');
+  assert.equal(r6.accepted, false);
+  if (!r6.accepted) {
+    assert.equal(r6.reason, 'reserved_system');
+    assert.deepEqual(r6.config, DEFAULT_KEYBIND_CONFIG);
+  }
+});
+
+Deno.test('keybinds: applyLanePreset preserves non-colliding fire key and resolves collisions cleanly', () => {
+  const withCustomFire: KeybindConfig = {
+    lanes: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'],
+    fire: 'ShiftRight',
+  };
+  assert.deepEqual(applyLanePreset(withCustomFire, ['KeyA', 'KeyS', 'KeyK', 'KeyL']), {
+    lanes: ['KeyA', 'KeyS', 'KeyK', 'KeyL'],
+    fire: 'ShiftRight',
+  });
+
+  const collidingFire: KeybindConfig = {
+    lanes: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'],
+    fire: 'KeyA',
+  };
+  assert.deepEqual(applyLanePreset(collidingFire, ['KeyA', 'KeyS', 'KeyK', 'KeyL']), {
+    lanes: ['KeyA', 'KeyS', 'KeyK', 'KeyL'],
+    fire: 'Space',
+  });
 });
 
 Deno.test('keybinds: formatting, lane lookup, and equality helpers work cleanly', () => {
+  assert.equal(formatKeyCodeLabel('Space'), 'SPACE');
   assert.equal(formatKeyCodeLabel('KeyD'), 'D');
   assert.equal(formatKeyCodeLabel('Digit5'), '5');
   assert.equal(formatKeyCodeLabel('Numpad7'), 'N7');
@@ -134,6 +197,7 @@ Deno.test('keybinds: formatting, lane lookup, and equality helpers work cleanly'
   assert.deepEqual(getLaneKeyLabels(zx), ['Z', 'X', '.', '/']);
   assert.equal(formatKeybindsSummary(zx), 'Z · X · . · /');
   assert.equal(formatKeybindsSummary(zx, ' / '), 'Z / X / . / /');
+  assert.equal(formatAllKeybindsSummary({ lanes: zx, fire: 'KeyB' }), 'Z · X · . · / + B');
 
   const map = buildKeyToLaneMap(zx);
   assert.equal(map.KeyZ, 0);
