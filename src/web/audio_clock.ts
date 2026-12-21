@@ -19,10 +19,13 @@ export class AudioClock {
   volume = 0.72;
   muted = false;
 
-  constructor(private readonly ctx: AudioContext) {
+  constructor(private readonly ctx: AudioContext, outputNode?: AudioNode) {
     this.gainNode = this.ctx.createGain();
+    if (outputNode) {
+      this.volume = 1.0;
+    }
     this.gainNode.gain.value = this.volume;
-    this.gainNode.connect(this.ctx.destination);
+    this.gainNode.connect(outputNode ?? this.ctx.destination);
   }
 
   setVolume(vol: number, muted = this.muted): void {

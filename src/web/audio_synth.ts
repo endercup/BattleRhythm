@@ -1,4 +1,5 @@
 import type { BurstTier, JudgementPopup, JudgementTier, SongDefinition } from '../core/types.ts';
+import { type AudioChannelId, inferSfxChannel } from './audio_mixer.ts';
 import { ATTACK_FLIGHT_MS } from './combat_impact.ts';
 
 function midiToFreq(midi: number): number {
@@ -34,8 +35,15 @@ export class ProceduralAudioSynth {
   private sfxBuffers: Map<string, AudioBuffer> = new Map();
   private songBufferCache: Map<string, AudioBuffer> = new Map();
 
-  constructor(private readonly ctx: AudioContext) {
+  constructor(
+    private readonly ctx: AudioContext,
+    private readonly outputResolver?: (channel: AudioChannelId) => AudioNode,
+  ) {
     this.initSfx();
+  }
+
+  private getOutputNode(channel: AudioChannelId): AudioNode {
+    return this.outputResolver ? this.outputResolver(channel) : this.ctx.destination;
   }
 
   private initSfx(): void {
@@ -241,6 +249,48 @@ export class ProceduralAudioSynth {
       const sig = Math.tanh((c1 + c2) * 1.18);
       return [sig, sig];
     }));
+
+    // 7. Mixer Channel Preview Buffers (Music chord pluck & Master confirmation chime)
+    this.sfxBuffers.set('preview_music', this.makeBuffer(sr, 0.55, (t, p) => {
+      const notes = [
+        { start: 0.0, freq: midiToFreq(62) }, // D4
+        { start: 0.065, freq: midiToFreq(69) }, // A4
+        { start: 0.13, freq: midiToFreq(76) }, // E5
+        { start: 0.195, freq: midiToFreq(78) }, // F#5
+      ];
+      let l = 0;
+      let r = 0;
+      for (let idx = 0; idx < notes.length; idx++) {
+        const n = notes[idx];
+        if (t < n.start) continue;
+        const nt = t - n.start;
+        const env = Math.min(1, nt * 85) * Math.exp(-nt * 6.8);
+        const sawL = ((nt * n.freq * 0.997) % 1) * 2 - 1;
+        const sawR = ((nt * n.freq * 1.003) % 1) * 2 - 1;
+        const sine = Math.sin(2 * Math.PI * n.freq * nt);
+        const panBias = idx % 2 === 0 ? 0.92 : 1.08;
+        l += (sawL * 0.22 + sine * 0.42) * env * panBias;
+        r += (sawR * 0.22 + sine * 0.42) * env * (2 - panBias);
+      }
+      const subEnv = Math.min(1, t * 40) * Math.exp(-t * 4.5);
+      const sub = Math.sin(2 * Math.PI * midiToFreq(38) * t) * 0.34 * subEnv;
+      const tailFade = Math.min(1, (1 - p) * 10);
+      return [Math.tanh((l + sub) * 0.85) * tailFade, Math.tanh((r + sub) * 0.85) * tailFade];
+    }));
+
+    this.sfxBuffers.set('preview_master', this.makeBuffer(sr, 0.32, (t, p) => {
+      const env1 = Math.min(1, t * 140) * Math.exp(-t * 14);
+      const tone1 = Math.sin(2 * Math.PI * 440 * t) * 0.46 + Math.sin(2 * Math.PI * 880 * t) * 0.2;
+      let tone2 = 0;
+      if (t >= 0.08) {
+        const t2 = t - 0.08;
+        const env2 = Math.min(1, t2 * 140) * Math.exp(-t2 * 12);
+        tone2 = (Math.sin(2 * Math.PI * 659.25 * t2) * 0.48 + Math.sin(2 * Math.PI * 1318.5 * t2) * 0.22) * env2;
+      }
+      const fade = Math.min(1, (1 - p) * 12);
+      const sig = Math.tanh((tone1 * env1 + tone2) * 0.92) * fade;
+      return [sig, sig];
+    }));
   }
 
   private makeBuffer(
@@ -260,7 +310,7 @@ export class ProceduralAudioSynth {
     return buf;
   }
 
-  playSfx(name: string, gainValue = 0.45, delayMs = 0): void {
+  playSfx(name: string, gainValue = 0.45, delayMs = 0, channel?: AudioChannelId): void {
     const buf = this.sfxBuffers.get(name);
     if (!buf) return;
     const src = this.ctx.createBufferSource();
@@ -268,7 +318,7 @@ export class ProceduralAudioSynth {
     const gain = this.ctx.createGain();
     gain.gain.value = gainValue;
     src.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.getOutputNode(channel ?? inferSfxChannel(name)));
     const delaySec = Math.max(0, delayMs) / 1000;
     src.start(delaySec > 0 ? this.ctx.currentTime + delaySec : 0);
   }
@@ -281,11 +331,17 @@ export class ProceduralAudioSynth {
     const gain = this.ctx.createGain();
     gain.gain.value = gainValue;
     src.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.getOutputNode('metronome'));
     src.start(Math.max(this.ctx.currentTime, ctxTimeSec));
   }
 
-  playPannedSfx(name: string, gainValue = 0.45, delayMs = 0, pan = 0): void {
+  playPannedSfx(
+    name: string,
+    gainValue = 0.45,
+    delayMs = 0,
+    pan = 0,
+    channel?: AudioChannelId,
+  ): void {
     const buf = this.sfxBuffers.get(name);
     if (!buf) return;
     const src = this.ctx.createBufferSource();
@@ -293,14 +349,15 @@ export class ProceduralAudioSynth {
     const gain = this.ctx.createGain();
     gain.gain.value = gainValue;
     src.connect(gain);
+    const dest = this.getOutputNode(channel ?? inferSfxChannel(name));
 
     if (pan !== 0 && typeof this.ctx.createStereoPanner === 'function') {
       const panner = this.ctx.createStereoPanner();
       panner.pan.value = Math.max(-1, Math.min(1, pan));
       gain.connect(panner);
-      panner.connect(this.ctx.destination);
+      panner.connect(dest);
     } else {
-      gain.connect(this.ctx.destination);
+      gain.connect(dest);
     }
 
     const delaySec = Math.max(0, delayMs) / 1000;
@@ -308,7 +365,7 @@ export class ProceduralAudioSynth {
   }
 
   playAttackSent(tier: BurstTier, gainValue = 0.48): void {
-    this.playSfx(`send_${tier}`, gainValue);
+    this.playSfx(`send_${tier}`, gainValue, 0, 'combat');
   }
 
   /**
@@ -325,8 +382,8 @@ export class ProceduralAudioSynth {
     const impactPan = attackerIndex === 0 ? 0.24 : -0.24;
     const launchGain = isYouInvolved ? 0.46 : 0.30;
     const impactGain = isYouInvolved ? 0.64 : 0.44;
-    this.playPannedSfx(`send_${tier}`, launchGain, 0, launchPan);
-    this.playPannedSfx(`impact_${tier}`, impactGain, ATTACK_FLIGHT_MS, impactPan);
+    this.playPannedSfx(`send_${tier}`, launchGain, 0, launchPan, 'combat');
+    this.playPannedSfx(`impact_${tier}`, impactGain, ATTACK_FLIGHT_MS, impactPan, 'combat');
   }
 
   playCalibrationHit(tier: JudgementTier, gainValue = 0.62, delayMs = 0): void {
@@ -341,24 +398,44 @@ export class ProceduralAudioSynth {
         : tier === 'good'
         ? 'hit_good'
         : 'hit_meh';
-    this.playSfx(key, gainValue, delayMs);
+    this.playSfx(key, gainValue, delayMs, 'hitsound');
   }
 
   playHitSound(popup: JudgementPopup, gainValue = 0.62, delayMs = 0): void {
     if (popup.holdEvent === 'hold_complete') {
-      this.playSfx('hit_hold_ok', gainValue * 0.72, delayMs);
+      this.playSfx('hit_hold_ok', gainValue * 0.72, delayMs, 'hitsound');
       return;
     }
     if (popup.holdEvent === 'hold_break') {
-      this.playSfx('hit_hold_break', gainValue * 0.75, delayMs);
+      this.playSfx('hit_hold_break', gainValue * 0.75, delayMs, 'hitsound');
       return;
     }
     if (popup.judgement === 'miss') return;
     if (popup.source === 'junk') {
-      this.playSfx('hit_junk', gainValue, delayMs);
+      this.playSfx('hit_junk', gainValue, delayMs, 'hitsound');
       return;
     }
     this.playCalibrationHit(popup.judgement, gainValue, delayMs);
+  }
+
+  playChannelPreview(channel: AudioChannelId): void {
+    switch (channel) {
+      case 'master':
+        this.playSfx('preview_master', 0.65, 0, 'master');
+        return;
+      case 'music':
+        this.playSfx('preview_music', 0.78, 0, 'music');
+        return;
+      case 'hitsound':
+        this.playSfx('hit_pure', 0.68, 0, 'hitsound');
+        return;
+      case 'combat':
+        this.playPannedSfx('impact_assault', 0.64, 0, 0, 'combat');
+        return;
+      case 'metronome':
+        this.playSfx('metro_accent', 0.60, 0, 'metronome');
+        return;
+    }
   }
 
   synthesizeSong(song: SongDefinition): AudioBuffer {

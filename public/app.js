@@ -4858,7 +4858,7 @@ var AudioClock = class {
   userOffsetMs;
   volume;
   muted;
-  constructor(ctx) {
+  constructor(ctx, outputNode) {
     this.ctx = ctx;
     this.source = null;
     this.started = false;
@@ -4871,8 +4871,11 @@ var AudioClock = class {
     this.volume = 0.72;
     this.muted = false;
     this.gainNode = this.ctx.createGain();
+    if (outputNode) {
+      this.volume = 1;
+    }
     this.gainNode.gain.value = this.volume;
-    this.gainNode.connect(this.ctx.destination);
+    this.gainNode.connect(outputNode ?? this.ctx.destination);
   }
   setVolume(vol, muted = this.muted) {
     this.volume = Math.max(0, Math.min(1, vol));
@@ -4955,6 +4958,243 @@ var AudioClock = class {
     if (!this.started || this.paused) return this.getSongTimeMs();
     const ageMs = Math.max(0, Math.min(40, performance.now() - eventTimeStamp));
     return this.getSongTimeMs() - ageMs;
+  }
+};
+
+// src/web/audio_mixer.ts
+var AUDIO_PART_IDS = [
+  "music",
+  "hitsound",
+  "combat",
+  "metronome"
+];
+var AUDIO_CHANNEL_IDS = [
+  "master",
+  "music",
+  "hitsound",
+  "combat",
+  "metronome"
+];
+var DEFAULT_VOLUME_SETTINGS = {
+  master: 80,
+  music: 85,
+  hitsound: 100,
+  combat: 85,
+  metronome: 85,
+  muted: {
+    master: false,
+    music: false,
+    hitsound: false,
+    combat: false,
+    metronome: false
+  }
+};
+var VOLUME_PRESETS = [
+  {
+    id: "balanced",
+    parts: {
+      music: 85,
+      hitsound: 100,
+      combat: 85,
+      metronome: 85
+    }
+  },
+  {
+    id: "rhythm",
+    parts: {
+      music: 75,
+      hitsound: 100,
+      combat: 45,
+      metronome: 95
+    }
+  },
+  {
+    id: "combat",
+    parts: {
+      music: 85,
+      hitsound: 90,
+      combat: 100,
+      metronome: 80
+    }
+  },
+  {
+    id: "music",
+    parts: {
+      music: 100,
+      hitsound: 55,
+      combat: 50,
+      metronome: 75
+    }
+  }
+];
+function clampVolumePercent(value, fallback) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return Math.round(Math.max(0, Math.min(100, fallback)));
+  }
+  return Math.round(Math.max(0, Math.min(100, value)));
+}
+function cloneVolumeSettings(v) {
+  return {
+    master: v.master,
+    music: v.music,
+    hitsound: v.hitsound,
+    combat: v.combat,
+    metronome: v.metronome,
+    muted: {
+      master: v.muted.master,
+      music: v.muted.music,
+      hitsound: v.muted.hitsound,
+      combat: v.muted.combat,
+      metronome: v.muted.metronome
+    }
+  };
+}
+function sanitizeVolumeSettings(raw, hitsoundEnabled) {
+  const base = cloneVolumeSettings(DEFAULT_VOLUME_SETTINGS);
+  const src = raw && typeof raw === "object" ? raw : null;
+  if (src) {
+    base.master = clampVolumePercent(src.master, DEFAULT_VOLUME_SETTINGS.master);
+    base.music = clampVolumePercent(src.music, DEFAULT_VOLUME_SETTINGS.music);
+    base.hitsound = clampVolumePercent(src.hitsound, DEFAULT_VOLUME_SETTINGS.hitsound);
+    base.combat = clampVolumePercent(src.combat, DEFAULT_VOLUME_SETTINGS.combat);
+    base.metronome = clampVolumePercent(src.metronome, DEFAULT_VOLUME_SETTINGS.metronome);
+  }
+  const rawMuted = src?.muted && typeof src.muted === "object" ? src.muted : null;
+  if (rawMuted) {
+    for (const ch of AUDIO_CHANNEL_IDS) {
+      if (typeof rawMuted[ch] === "boolean") {
+        base.muted[ch] = rawMuted[ch];
+      }
+    }
+  }
+  if (typeof hitsoundEnabled === "boolean") {
+    const hasExplicitHitsoundMute = Boolean(rawMuted && typeof rawMuted.hitsound === "boolean");
+    if (!hasExplicitHitsoundMute || hitsoundEnabled === false) {
+      base.muted.hitsound = !hitsoundEnabled;
+    }
+  }
+  return base;
+}
+function percentToGain(percent) {
+  const p = clampVolumePercent(percent, 0);
+  return p <= 0 ? 0 : Math.pow(p / 100, 1.5);
+}
+function computeChannelGain(settings2, channel) {
+  if (settings2.muted[channel]) return 0;
+  return percentToGain(settings2[channel]);
+}
+function computeEffectivePartGain(settings2, part) {
+  return computeChannelGain(settings2, "master") * computeChannelGain(settings2, part);
+}
+function computeEffectivePartPercent(settings2, part) {
+  if (settings2.muted.master || settings2.muted[part]) return 0;
+  const master = clampVolumePercent(settings2.master, 0);
+  const sub = clampVolumePercent(settings2[part], 0);
+  return Math.round(master * sub / 100);
+}
+function isPartAudible(settings2, part) {
+  return computeEffectivePartGain(settings2, part) > 0;
+}
+function setChannelVolume(current, channel, percent) {
+  const next = cloneVolumeSettings(current);
+  const clamped = clampVolumePercent(percent, current[channel]);
+  next[channel] = clamped;
+  if (clamped > 0 && next.muted[channel]) {
+    next.muted[channel] = false;
+  }
+  return next;
+}
+function toggleChannelMute(current, channel, forced) {
+  const next = cloneVolumeSettings(current);
+  next.muted[channel] = forced ?? !current.muted[channel];
+  return next;
+}
+function applyVolumePreset(current, presetId) {
+  const preset = VOLUME_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return cloneVolumeSettings(current);
+  const next = cloneVolumeSettings(current);
+  for (const part of AUDIO_PART_IDS) {
+    next[part] = preset.parts[part];
+    next.muted[part] = false;
+  }
+  return next;
+}
+function matchesVolumePreset(settings2, presetId) {
+  const preset = VOLUME_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return false;
+  for (const part of AUDIO_PART_IDS) {
+    if (settings2[part] !== preset.parts[part] || settings2.muted[part]) {
+      return false;
+    }
+  }
+  return true;
+}
+function inferSfxChannel(sfxName) {
+  if (sfxName.startsWith("hit_") || sfxName === "tap" || sfxName === "junk_hit") {
+    return "hitsound";
+  }
+  if (sfxName.startsWith("metro_")) {
+    return "metronome";
+  }
+  if (sfxName === "preview_music") {
+    return "music";
+  }
+  return "combat";
+}
+var AudioMixerBus = class {
+  ctx;
+  masterGain;
+  partGains;
+  lastSettings;
+  constructor(ctx, initial = DEFAULT_VOLUME_SETTINGS) {
+    this.ctx = ctx;
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.connect(this.ctx.destination);
+    this.partGains = {
+      music: this.ctx.createGain(),
+      hitsound: this.ctx.createGain(),
+      combat: this.ctx.createGain(),
+      metronome: this.ctx.createGain()
+    };
+    for (const part of AUDIO_PART_IDS) {
+      this.partGains[part].connect(this.masterGain);
+    }
+    this.lastSettings = cloneVolumeSettings(initial);
+    this.applySettings(initial, true);
+  }
+  getNode(channel) {
+    return channel === "master" ? this.masterGain : this.partGains[channel];
+  }
+  getMasterNode() {
+    return this.masterGain;
+  }
+  getPartNode(part) {
+    return this.partGains[part];
+  }
+  getSettings() {
+    return cloneVolumeSettings(this.lastSettings);
+  }
+  isPartAudible(part) {
+    return isPartAudible(this.lastSettings, part);
+  }
+  applySettings(next, immediate = false) {
+    this.lastSettings = cloneVolumeSettings(next);
+    const now = this.ctx.currentTime;
+    const direct = immediate || this.ctx.state !== "running";
+    this.setParam(this.masterGain.gain, computeChannelGain(next, "master"), now, direct);
+    for (const part of AUDIO_PART_IDS) {
+      this.setParam(this.partGains[part].gain, computeChannelGain(next, part), now, direct);
+    }
+  }
+  setParam(param, target, now, direct) {
+    if (direct || typeof param.setTargetAtTime !== "function") {
+      if (typeof param.cancelScheduledValues === "function") {
+        param.cancelScheduledValues(now);
+      }
+      param.value = target;
+      return;
+    }
+    param.setTargetAtTime(target, now, 0.015);
   }
 };
 
@@ -5611,7 +5851,7 @@ var EN = {
   menu_sp_desc: "Launch Simulated Battle (1v1 vs AI Bot, .osz import, V3 Red/Blue Clash Stage) or preview upcoming Solo Practice.",
   menu_sp_cta: "ENTER SINGLE PLAYER",
   menu_settings_title: "Settings",
-  menu_settings_desc: "Configure Scroll Speed, Custom 4K Keybinds, 120 BPM Delay Calibration, Visual Fine-Tuning, Language & Dev Sandbox.",
+  menu_settings_desc: "Configure Master & Channel Volume, Scroll Speed, Custom 4K Keybinds, 120 BPM Delay Calibration, Visual Fine-Tuning, Language & Dev Sandbox.",
   menu_settings_cta: "CONFIGURE",
   // [1.1] Multiplayer
   mp_heading: "Multiplayer",
@@ -5690,8 +5930,42 @@ var EN = {
   keybinds_status_cancelled: "Key recording cancelled.",
   keybinds_status_preset: "Applied {preset} layout preset.",
   keybinds_status_reset: "Restored default D \xB7 F \xB7 J \xB7 K + SPACE layout.",
-  st_locked_mixer: "4-Channel Volume Mixer",
-  st_locked_mixer_desc: "Independent sliders for Master, Music, Hitsound, and Combat SFX.",
+  vol_master_title: "Master Volume",
+  vol_master_desc: "Global output volume for all game audio (0%\u2013100%).",
+  vol_mixer_title: "Channel Volume Mixer",
+  vol_mixer_desc: "Fine-tune Music, Hitsounds, Combat SFX, and Metronome independently.",
+  btn_open_volume: "Fine-Tune Channels",
+  btn_pause_volume: "Volume Mixer",
+  vol_modal_title: "Audio Volume Mixer",
+  vol_modal_subtitle: "Adjust Master level and fine-tune each audio channel. Click Test to preview any part.",
+  vol_section_parts: "CHANNEL PARTS",
+  vol_ch_master: "Master Volume",
+  vol_ch_master_desc: "Scales all channels proportionally.",
+  vol_ch_music: "Music (BGM)",
+  vol_ch_music_desc: "Built-in tracks and imported .osz song audio.",
+  vol_ch_hitsound: "Hitsounds",
+  vol_ch_hitsound_desc: "Key tap clicks, hold releases, and Junk defuse chimes.",
+  vol_ch_combat: "Combat SFX",
+  vol_ch_combat_desc: 'Attack launches, "KA-LA!" impacts, shield parries, and Junk drops.',
+  vol_ch_metronome: "Metronome (Calibration)",
+  vol_ch_metronome_desc: "120 BPM woodblock beat ticks in Delay Calibration.",
+  vol_btn_test: "Test",
+  vol_btn_mute_aria: "Toggle mute for {channel}",
+  vol_muted_badge: "MUTE",
+  vol_presets_label: "Mix Presets",
+  vol_preset_balanced: "Balanced",
+  vol_preset_rhythm: "Rhythm",
+  vol_preset_combat: "Clash",
+  vol_preset_music: "Music",
+  vol_btn_reset: "Reset Defaults",
+  vol_summary_parts: "Music {music} \xB7 Hit {hit} \xB7 SFX {sfx} \xB7 Metro {metro}",
+  vol_summary_lobby: "Master {master} \xB7 Music {music}",
+  vol_status_idle: "Changes apply live in real time and save automatically.",
+  vol_status_master_muted: "Master is muted \u2014 unmute Master to hear audio output.",
+  vol_status_tested: "Previewed {channel} ({pct}%).",
+  vol_status_tested_silent: "{channel} is muted or at 0% (effective 0%).",
+  vol_status_preset: "Applied {preset} mix preset.",
+  vol_status_reset: "Restored default volume mix (Master 80%).",
   st_locked_osz_mgr: "Local .osz Cache Manager",
   st_locked_osz_mgr_desc: "Inspect IndexedDB storage quota and batch-manage imported packs.",
   st_locked_replays: "Local Scores & Replay Library",
@@ -5911,7 +6185,7 @@ var ZH_TW = {
   menu_sp_desc: "\u7ACB\u5373\u904A\u73A9\u6A21\u64EC\u5C0D\u6230\uFF081v1 AI Bot\u3001.osz \u532F\u5165\u3001V3 \u5DE6\u85CD\u53F3\u7D05\u5C0D\u649E\u821E\u53F0\uFF09\uFF0C\u4E26\u6AA2\u8996\u5373\u5C07\u63A8\u51FA\u7684\u4E00\u822C\u7DF4\u7FD2\u6A21\u5F0F\u3002",
   menu_sp_cta: "\u9032\u5165\u55AE\u4EBA\u6A21\u5F0F",
   menu_settings_title: "\u8A2D\u5B9A",
-  menu_settings_desc: "\u8ABF\u6574\u4E0B\u843D\u901F\u5EA6\u3001\u81EA\u8A02 4K \u6309\u9375\u3001120 BPM \u5EF6\u9072\u6821\u6E96\u3001\u8996\u89BA\u5FAE\u8ABF\uFF08\u7D05\u85CD\u6F38\u5C64\u6FC3\u5EA6\u3001\u821E\u53F0\u4F48\u5C40\u3001\u97F3\u7B26\u5916\u578B\u3001\u5207\u89D2\u5F37\u5EA6\uFF09\u3001\u8A9E\u7CFB\u8207 F2 \u958B\u767C\u8005\u6C99\u76D2\u3002",
+  menu_settings_desc: "\u8ABF\u6574\u4E3B\u97F3\u91CF\u8207\u7D30\u90E8\u8072\u9053\u6DF7\u97F3\u3001\u4E0B\u843D\u901F\u5EA6\u3001\u81EA\u8A02 4K \u6309\u9375\u3001120 BPM \u5EF6\u9072\u6821\u6E96\u3001\u8996\u89BA\u5FAE\u8ABF\u3001\u8A9E\u7CFB\u8207 F2 \u958B\u767C\u8005\u6C99\u76D2\u3002",
   menu_settings_cta: "\u958B\u555F\u7CFB\u7D71\u8A2D\u5B9A",
   mp_heading: "\u591A\u4EBA\u806F\u6A5F",
   mp_notice: "\u7DDA\u4E0A\u5C0D\u6230\u6A21\u5F0F\u898F\u5283\u65BC\u968E\u6BB5 2\u20133 \u958B\u653E\uFF1B\u6240\u6709\u5C1A\u672A\u5BE6\u4F5C\u4E4B\u5B50\u9805\u76EE\u4F9D\u898F\u7BC4\u7D71\u4E00\u7070\u5316\u4E26\u7981\u6B62\u9EDE\u64CA\u3002",
@@ -5986,8 +6260,42 @@ var ZH_TW = {
   keybinds_status_cancelled: "\u5DF2\u53D6\u6D88\u6309\u9375\u9304\u88FD\u3002",
   keybinds_status_preset: "\u5DF2\u5957\u7528 {preset} \u9810\u8A2D\u9375\u4F4D\u3002",
   keybinds_status_reset: "\u5DF2\u6062\u5FA9\u9810\u8A2D\u9375\u4F4D D \xB7 F \xB7 J \xB7 K \uFF0B SPACE\u3002",
-  st_locked_mixer: "4 \u8ECC\u7368\u7ACB\u97F3\u91CF\u6ED1\u687F",
-  st_locked_mixer_desc: "\u5206\u5225\u5FAE\u8ABF\u4E3B\u97F3\u91CF\u3001\u80CC\u666F\u97F3\u6A02\u3001\u6253\u64CA\u97F3\u8207\u653B\u9632\u6230\u9B25\u97F3\u6548\u3002",
+  vol_master_title: "\u4E3B\u97F3\u91CF",
+  vol_master_desc: "\u76F4\u63A5\u63A7\u5236\u6240\u6709\u904A\u6232\u97F3\u8A0A\u7684\u6574\u9AD4\u8F38\u51FA\u97F3\u91CF\uFF080%\u2013100%\uFF09\u3002",
+  vol_mixer_title: "\u7D30\u90E8\u97F3\u91CF\u8ABF\u6574",
+  vol_mixer_desc: "\u5206\u5225\u5FAE\u8ABF\u80CC\u666F\u97F3\u6A02\u3001\u6253\u64CA\u97F3\u3001\u653B\u9632\u6230\u9B25\u97F3\u6548\u8207\u6821\u6E96\u7BC0\u62CD\u5668\u97F3\u91CF\u3002",
+  btn_open_volume: "\u8A2D\u5B9A\u7D30\u90E8\u97F3\u91CF",
+  btn_pause_volume: "\u97F3\u91CF\u8ABF\u6574",
+  vol_modal_title: "\u97F3\u8A0A\u7D30\u90E8\u97F3\u91CF\u6DF7\u97F3\u5668",
+  vol_modal_subtitle: "\u8ABF\u6574\u4E3B\u97F3\u91CF\u4E26\u5206\u5225\u8A2D\u5B9A\u4E0D\u540C\u8072\u9053\u7684\u7D30\u90E8\u5927\u5C0F\uFF0C\u9EDE\u64CA\u300C\u8A66\u807D\u300D\u5373\u53EF\u5373\u6642\u78BA\u8A8D\u97F3\u91CF\u3002",
+  vol_section_parts: "\u7D30\u90E8\u8072\u9053\u97F3\u91CF",
+  vol_ch_master: "\u4E3B\u97F3\u91CF",
+  vol_ch_master_desc: "\u7B49\u6BD4\u7E2E\u653E\u6240\u6709\u8072\u9053\u7E3D\u8F38\u51FA\u3002",
+  vol_ch_music: "\u80CC\u666F\u97F3\u6A02 (BGM)",
+  vol_ch_music_desc: "\u5167\u5EFA\u5408\u6210\u66F2\u76EE\u8207\u532F\u5165\u7684 .osz \u539F\u66F2\u97F3\u8A0A\u3002",
+  vol_ch_hitsound: "\u6253\u64CA\u97F3\u6548",
+  vol_ch_hitsound_desc: "\u6309\u9375\u6572\u64CA\u97F3\u3001\u9577\u689D\u5C3E\u5224\u97F3\u8207 Junk \u6E05\u9664\u9234\u97F3\u3002",
+  vol_ch_combat: "\u653B\u9632\u6230\u9B25\u97F3\u6548",
+  vol_ch_combat_desc: "\u653B\u64CA\u767C\u5C04\u3001\u649E\u64CA\u300C\u5494\u2014\u5566\uFF01\u300D\u3001\u62B5\u92B7\u683C\u64CB\u8207\u5783\u573E\u9396\u5165\u97F3\u6548\u3002",
+  vol_ch_metronome: "\u6821\u6E96\u7BC0\u62CD\u5668",
+  vol_ch_metronome_desc: "\u5EF6\u9072\u6821\u6E96\u8996\u7A97\u7684 120 BPM \u6728\u9B5A\u7BC0\u62CD\u63D0\u793A\u97F3\u3002",
+  vol_btn_test: "\u8A66\u807D",
+  vol_btn_mute_aria: "\u5207\u63DB {channel} \u975C\u97F3",
+  vol_muted_badge: "\u975C\u97F3",
+  vol_presets_label: "\u6DF7\u97F3\u9810\u8A2D",
+  vol_preset_balanced: "\u5747\u8861\u9810\u8A2D",
+  vol_preset_rhythm: "\u6253\u8B5C\u5C08\u6CE8",
+  vol_preset_combat: "\u6FC0\u6230\u885D\u64CA",
+  vol_preset_music: "\u7D14\u4EAB\u97F3\u6A02",
+  vol_btn_reset: "\u6062\u5FA9\u9810\u8A2D",
+  vol_summary_parts: "\u97F3\u6A02 {music} \xB7 \u6253\u64CA {hit} \xB7 \u6230\u9B25 {sfx} \xB7 \u7BC0\u62CD {metro}",
+  vol_summary_lobby: "\u4E3B\u97F3\u91CF {master} \xB7 \u97F3\u6A02 {music}",
+  vol_status_idle: "\u97F3\u91CF\u8ABF\u6574\u5C07\u5373\u6642\u5957\u7528\u4E26\u81EA\u52D5\u4FDD\u5B58\u3002",
+  vol_status_master_muted: "\u4E3B\u97F3\u91CF\u5DF2\u975C\u97F3 \u2014 \u8ACB\u53D6\u6D88\u4E3B\u97F3\u91CF\u975C\u97F3\u4EE5\u8046\u807D\u8F38\u51FA\u3002",
+  vol_status_tested: "\u5DF2\u8A66\u807D {channel}\uFF08{pct}%\uFF09\u3002",
+  vol_status_tested_silent: "{channel} \u76EE\u524D\u5DF2\u975C\u97F3\u6216\u70BA 0%\uFF08\u5BE6\u969B\u8F38\u51FA 0%\uFF09\u3002",
+  vol_status_preset: "\u5DF2\u5957\u7528\u300C{preset}\u300D\u6DF7\u97F3\u9810\u8A2D\u3002",
+  vol_status_reset: "\u5DF2\u6062\u5FA9\u9810\u8A2D\u97F3\u91CF\u914D\u7F6E\uFF08\u4E3B\u97F3\u91CF 80%\uFF09\u3002",
   st_locked_osz_mgr: "\u672C\u6A5F .osz \u66F2\u5305\u8207\u5FEB\u53D6\u7BA1\u7406",
   st_locked_osz_mgr_desc: "\u6AA2\u8996 IndexedDB \u5132\u5B58\u7528\u91CF\u4E26\u6279\u6B21\u6E05\u7406\u5DF2\u532F\u5165\u66F2\u5305\u3002",
   st_locked_replays: "\u672C\u6A5F\u6210\u7E3E\u8207\u91CD\u64AD\u5EAB\uFF08Replay JSON\uFF09",
@@ -6206,7 +6514,7 @@ var ZH_CN = {
   menu_sp_desc: "\u7ACB\u5373\u6E38\u73A9\u6A21\u62DF\u5BF9\u6218\uFF081v1 AI Bot\u3001.osz \u5BFC\u5165\u3001V3 \u5DE6\u84DD\u53F3\u7EA2\u5BF9\u649E\u821E\u53F0\uFF09\uFF0C\u5E76\u9884\u89C8\u5373\u5C06\u63A8\u51FA\u7684\u4E00\u822C\u7EC3\u4E60\u6A21\u5F0F\u3002",
   menu_sp_cta: "\u8FDB\u5165\u5355\u4EBA\u6A21\u5F0F",
   menu_settings_title: "\u8BBE\u5B9A",
-  menu_settings_desc: "\u8C03\u6574\u4E0B\u843D\u901F\u5EA6\u3001\u81EA\u5B9A\u4E49 4K \u6309\u952E\u3001120 BPM \u5EF6\u8FDF\u6821\u51C6\u3001\u89C6\u89C9\u5FAE\u8C03\uFF08\u7EA2\u84DD\u6E10\u53D8\u6D53\u5EA6\u3001\u821E\u53F0\u5E03\u5C40\u3001\u97F3\u7B26\u5916\u5F62\u3001\u5207\u89D2\u5F3A\u5EA6\uFF09\u3001\u8BED\u8A00\u4E0E F2 \u5F00\u53D1\u8005\u6C99\u76D2\u3002",
+  menu_settings_desc: "\u8C03\u6574\u4E3B\u97F3\u91CF\u4E0E\u7EC6\u90E8\u58F0\u9053\u6DF7\u97F3\u3001\u4E0B\u843D\u901F\u5EA6\u3001\u81EA\u5B9A\u4E49 4K \u6309\u952E\u3001120 BPM \u5EF6\u8FDF\u6821\u51C6\u3001\u89C6\u89C9\u5FAE\u8C03\u3001\u8BED\u8A00\u4E0E F2 \u5F00\u53D1\u8005\u6C99\u76D2\u3002",
   menu_settings_cta: "\u6253\u5F00\u7CFB\u7EDF\u8BBE\u5B9A",
   mp_heading: "\u591A\u4EBA\u8054\u673A",
   mp_notice: "\u8054\u673A\u5BF9\u6218\u6A21\u5F0F\u89C4\u5212\u4E8E\u9636\u6BB5 2\u20133 \u5F00\u653E\uFF1B\u6240\u6709\u5C1A\u672A\u5B9E\u73B0\u7684\u5B50\u9879\u76EE\u6309\u89C4\u8303\u7EDF\u4E00\u7070\u5316\u5E76\u7981\u6B62\u70B9\u51FB\u3002",
@@ -6281,8 +6589,42 @@ var ZH_CN = {
   keybinds_status_cancelled: "\u5DF2\u53D6\u6D88\u6309\u952E\u5F55\u5236\u3002",
   keybinds_status_preset: "\u5DF2\u5E94\u7528 {preset} \u9884\u8BBE\u952E\u4F4D\u3002",
   keybinds_status_reset: "\u5DF2\u6062\u590D\u9ED8\u8BA4\u952E\u4F4D D \xB7 F \xB7 J \xB7 K \uFF0B SPACE\u3002",
-  st_locked_mixer: "4 \u8F68\u72EC\u7ACB\u97F3\u91CF\u6ED1\u5757",
-  st_locked_mixer_desc: "\u5206\u522B\u5FAE\u8C03\u4E3B\u97F3\u91CF\u3001\u80CC\u666F\u97F3\u4E50\u3001\u6253\u51FB\u97F3\u4E0E\u653B\u9632\u6218\u6597\u97F3\u6548\u3002",
+  vol_master_title: "\u4E3B\u97F3\u91CF",
+  vol_master_desc: "\u76F4\u63A5\u63A7\u5236\u6240\u6709\u6E38\u620F\u97F3\u9891\u7684\u6574\u4F53\u8F93\u51FA\u97F3\u91CF\uFF080%\u2013100%\uFF09\u3002",
+  vol_mixer_title: "\u7EC6\u90E8\u97F3\u91CF\u8C03\u6574",
+  vol_mixer_desc: "\u5206\u522B\u5FAE\u8C03\u80CC\u666F\u97F3\u4E50\u3001\u6253\u51FB\u97F3\u3001\u653B\u9632\u6218\u6597\u97F3\u6548\u4E0E\u6821\u51C6\u8282\u62CD\u5668\u97F3\u91CF\u3002",
+  btn_open_volume: "\u8BBE\u7F6E\u7EC6\u90E8\u97F3\u91CF",
+  btn_pause_volume: "\u97F3\u91CF\u8C03\u6574",
+  vol_modal_title: "\u97F3\u9891\u7EC6\u90E8\u97F3\u91CF\u6DF7\u97F3\u5668",
+  vol_modal_subtitle: "\u8C03\u6574\u4E3B\u97F3\u91CF\u5E76\u5206\u522B\u8BBE\u7F6E\u4E0D\u540C\u58F0\u9053\u7684\u7EC6\u90E8\u5927\u5C0F\uFF0C\u70B9\u51FB\u300C\u8BD5\u542C\u300D\u5373\u53EF\u5B9E\u65F6\u786E\u8BA4\u97F3\u91CF\u3002",
+  vol_section_parts: "\u7EC6\u90E8\u58F0\u9053\u97F3\u91CF",
+  vol_ch_master: "\u4E3B\u97F3\u91CF",
+  vol_ch_master_desc: "\u7B49\u6BD4\u7F29\u653E\u6240\u6709\u58F0\u9053\u603B\u8F93\u51FA\u3002",
+  vol_ch_music: "\u80CC\u666F\u97F3\u4E50 (BGM)",
+  vol_ch_music_desc: "\u5185\u7F6E\u5408\u6210\u66F2\u76EE\u4E0E\u5BFC\u5165\u7684 .osz \u539F\u66F2\u97F3\u9891\u3002",
+  vol_ch_hitsound: "\u6253\u51FB\u97F3\u6548",
+  vol_ch_hitsound_desc: "\u6309\u952E\u6572\u51FB\u97F3\u3001\u957F\u6761\u5C3E\u5224\u97F3\u4E0E Junk \u6E05\u9664\u94C3\u97F3\u3002",
+  vol_ch_combat: "\u653B\u9632\u6218\u6597\u97F3\u6548",
+  vol_ch_combat_desc: "\u653B\u51FB\u53D1\u5C04\u3001\u649E\u51FB\u300C\u5494\u2014\u5566\uFF01\u300D\u3001\u62B5\u6D88\u683C\u6321\u4E0E\u5783\u573E\u9501\u5165\u97F3\u6548\u3002",
+  vol_ch_metronome: "\u6821\u51C6\u8282\u62CD\u5668",
+  vol_ch_metronome_desc: "\u5EF6\u8FDF\u6821\u51C6\u7A97\u53E3\u7684 120 BPM \u6728\u9C7C\u8282\u62CD\u63D0\u793A\u97F3\u3002",
+  vol_btn_test: "\u8BD5\u542C",
+  vol_btn_mute_aria: "\u5207\u6362 {channel} \u9759\u97F3",
+  vol_muted_badge: "\u9759\u97F3",
+  vol_presets_label: "\u6DF7\u97F3\u9884\u8BBE",
+  vol_preset_balanced: "\u5747\u8861\u9884\u8BBE",
+  vol_preset_rhythm: "\u6253\u8C31\u4E13\u6CE8",
+  vol_preset_combat: "\u6FC0\u6218\u51B2\u51FB",
+  vol_preset_music: "\u7EAF\u4EAB\u97F3\u4E50",
+  vol_btn_reset: "\u6062\u590D\u9ED8\u8BA4",
+  vol_summary_parts: "\u97F3\u4E50 {music} \xB7 \u6253\u51FB {hit} \xB7 \u6218\u6597 {sfx} \xB7 \u8282\u62CD {metro}",
+  vol_summary_lobby: "\u4E3B\u97F3\u91CF {master} \xB7 \u97F3\u4E50 {music}",
+  vol_status_idle: "\u97F3\u91CF\u8C03\u6574\u5C06\u5B9E\u65F6\u5E94\u7528\u5E76\u81EA\u52A8\u4FDD\u5B58\u3002",
+  vol_status_master_muted: "\u4E3B\u97F3\u91CF\u5DF2\u9759\u97F3 \u2014 \u8BF7\u53D6\u6D88\u4E3B\u97F3\u91CF\u9759\u97F3\u4EE5\u8046\u542C\u8F93\u51FA\u3002",
+  vol_status_tested: "\u5DF2\u8BD5\u542C {channel}\uFF08{pct}%\uFF09\u3002",
+  vol_status_tested_silent: "{channel} \u5F53\u524D\u5DF2\u9759\u97F3\u6216\u4E3A 0%\uFF08\u5B9E\u9645\u8F93\u51FA 0%\uFF09\u3002",
+  vol_status_preset: "\u5DF2\u5E94\u7528\u300C{preset}\u300D\u6DF7\u97F3\u9884\u8BBE\u3002",
+  vol_status_reset: "\u5DF2\u6062\u590D\u9ED8\u8BA4\u97F3\u91CF\u914D\u7F6E\uFF08\u4E3B\u97F3\u91CF 80%\uFF09\u3002",
   st_locked_osz_mgr: "\u672C\u5730 .osz \u66F2\u5305\u4E0E\u7F13\u5B58\u7BA1\u7406",
   st_locked_osz_mgr_desc: "\u67E5\u770B IndexedDB \u5B58\u50A8\u7528\u91CF\u5E76\u6279\u91CF\u6E05\u7406\u5DF2\u5BFC\u5165\u66F2\u5305\u3002",
   st_locked_replays: "\u672C\u5730\u6210\u7EE9\u4E0E\u56DE\u653E\u5E93\uFF08Replay JSON\uFF09",
@@ -6710,13 +7052,18 @@ function addEnvelopeSample(bufL, bufR, sampleRate, startSec, durSec, fn) {
 }
 var ProceduralAudioSynth = class {
   ctx;
+  outputResolver;
   sfxBuffers;
   songBufferCache;
-  constructor(ctx) {
+  constructor(ctx, outputResolver) {
     this.ctx = ctx;
+    this.outputResolver = outputResolver;
     this.sfxBuffers = /* @__PURE__ */ new Map();
     this.songBufferCache = /* @__PURE__ */ new Map();
     this.initSfx();
+  }
+  getOutputNode(channel) {
+    return this.outputResolver ? this.outputResolver(channel) : this.ctx.destination;
   }
   initSfx() {
     const sr = this.ctx.sampleRate;
@@ -6902,6 +7249,63 @@ var ProceduralAudioSynth = class {
         sig
       ];
     }));
+    this.sfxBuffers.set("preview_music", this.makeBuffer(sr, 0.55, (t2, p) => {
+      const notes = [
+        {
+          start: 0,
+          freq: midiToFreq(62)
+        },
+        {
+          start: 0.065,
+          freq: midiToFreq(69)
+        },
+        {
+          start: 0.13,
+          freq: midiToFreq(76)
+        },
+        {
+          start: 0.195,
+          freq: midiToFreq(78)
+        }
+      ];
+      let l = 0;
+      let r = 0;
+      for (let idx = 0; idx < notes.length; idx++) {
+        const n = notes[idx];
+        if (t2 < n.start) continue;
+        const nt = t2 - n.start;
+        const env = Math.min(1, nt * 85) * Math.exp(-nt * 6.8);
+        const sawL = nt * n.freq * 0.997 % 1 * 2 - 1;
+        const sawR = nt * n.freq * 1.003 % 1 * 2 - 1;
+        const sine = Math.sin(2 * Math.PI * n.freq * nt);
+        const panBias = idx % 2 === 0 ? 0.92 : 1.08;
+        l += (sawL * 0.22 + sine * 0.42) * env * panBias;
+        r += (sawR * 0.22 + sine * 0.42) * env * (2 - panBias);
+      }
+      const subEnv = Math.min(1, t2 * 40) * Math.exp(-t2 * 4.5);
+      const sub = Math.sin(2 * Math.PI * midiToFreq(38) * t2) * 0.34 * subEnv;
+      const tailFade = Math.min(1, (1 - p) * 10);
+      return [
+        Math.tanh((l + sub) * 0.85) * tailFade,
+        Math.tanh((r + sub) * 0.85) * tailFade
+      ];
+    }));
+    this.sfxBuffers.set("preview_master", this.makeBuffer(sr, 0.32, (t2, p) => {
+      const env1 = Math.min(1, t2 * 140) * Math.exp(-t2 * 14);
+      const tone1 = Math.sin(2 * Math.PI * 440 * t2) * 0.46 + Math.sin(2 * Math.PI * 880 * t2) * 0.2;
+      let tone2 = 0;
+      if (t2 >= 0.08) {
+        const t22 = t2 - 0.08;
+        const env2 = Math.min(1, t22 * 140) * Math.exp(-t22 * 12);
+        tone2 = (Math.sin(2 * Math.PI * 659.25 * t22) * 0.48 + Math.sin(2 * Math.PI * 1318.5 * t22) * 0.22) * env2;
+      }
+      const fade = Math.min(1, (1 - p) * 12);
+      const sig = Math.tanh((tone1 * env1 + tone2) * 0.92) * fade;
+      return [
+        sig,
+        sig
+      ];
+    }));
   }
   makeBuffer(sampleRate, durSec, fn) {
     const len = Math.max(1, Math.floor(durSec * sampleRate));
@@ -6915,7 +7319,7 @@ var ProceduralAudioSynth = class {
     }
     return buf;
   }
-  playSfx(name, gainValue = 0.45, delayMs = 0) {
+  playSfx(name, gainValue = 0.45, delayMs = 0, channel) {
     const buf = this.sfxBuffers.get(name);
     if (!buf) return;
     const src = this.ctx.createBufferSource();
@@ -6923,7 +7327,7 @@ var ProceduralAudioSynth = class {
     const gain = this.ctx.createGain();
     gain.gain.value = gainValue;
     src.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.getOutputNode(channel ?? inferSfxChannel(name)));
     const delaySec = Math.max(0, delayMs) / 1e3;
     src.start(delaySec > 0 ? this.ctx.currentTime + delaySec : 0);
   }
@@ -6935,10 +7339,10 @@ var ProceduralAudioSynth = class {
     const gain = this.ctx.createGain();
     gain.gain.value = gainValue;
     src.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.getOutputNode("metronome"));
     src.start(Math.max(this.ctx.currentTime, ctxTimeSec));
   }
-  playPannedSfx(name, gainValue = 0.45, delayMs = 0, pan = 0) {
+  playPannedSfx(name, gainValue = 0.45, delayMs = 0, pan = 0, channel) {
     const buf = this.sfxBuffers.get(name);
     if (!buf) return;
     const src = this.ctx.createBufferSource();
@@ -6946,19 +7350,20 @@ var ProceduralAudioSynth = class {
     const gain = this.ctx.createGain();
     gain.gain.value = gainValue;
     src.connect(gain);
+    const dest = this.getOutputNode(channel ?? inferSfxChannel(name));
     if (pan !== 0 && typeof this.ctx.createStereoPanner === "function") {
       const panner = this.ctx.createStereoPanner();
       panner.pan.value = Math.max(-1, Math.min(1, pan));
       gain.connect(panner);
-      panner.connect(this.ctx.destination);
+      panner.connect(dest);
     } else {
-      gain.connect(this.ctx.destination);
+      gain.connect(dest);
     }
     const delaySec = Math.max(0, delayMs) / 1e3;
     src.start(delaySec > 0 ? this.ctx.currentTime + delaySec : 0);
   }
   playAttackSent(tier, gainValue = 0.48) {
-    this.playSfx(`send_${tier}`, gainValue);
+    this.playSfx(`send_${tier}`, gainValue, 0, "combat");
   }
   /**
    * Plays the full 2-stage Tetris-style attack audio sequence:
@@ -6970,29 +7375,48 @@ var ProceduralAudioSynth = class {
     const impactPan = attackerIndex === 0 ? 0.24 : -0.24;
     const launchGain = isYouInvolved ? 0.46 : 0.3;
     const impactGain = isYouInvolved ? 0.64 : 0.44;
-    this.playPannedSfx(`send_${tier}`, launchGain, 0, launchPan);
-    this.playPannedSfx(`impact_${tier}`, impactGain, ATTACK_FLIGHT_MS, impactPan);
+    this.playPannedSfx(`send_${tier}`, launchGain, 0, launchPan, "combat");
+    this.playPannedSfx(`impact_${tier}`, impactGain, ATTACK_FLIGHT_MS, impactPan, "combat");
   }
   playCalibrationHit(tier, gainValue = 0.62, delayMs = 0) {
     if (tier === "miss") return;
     const key = tier === "purePerfect" ? "hit_pure" : tier === "perfect" ? "hit_perfect" : tier === "great" ? "hit_great" : tier === "good" ? "hit_good" : "hit_meh";
-    this.playSfx(key, gainValue, delayMs);
+    this.playSfx(key, gainValue, delayMs, "hitsound");
   }
   playHitSound(popup, gainValue = 0.62, delayMs = 0) {
     if (popup.holdEvent === "hold_complete") {
-      this.playSfx("hit_hold_ok", gainValue * 0.72, delayMs);
+      this.playSfx("hit_hold_ok", gainValue * 0.72, delayMs, "hitsound");
       return;
     }
     if (popup.holdEvent === "hold_break") {
-      this.playSfx("hit_hold_break", gainValue * 0.75, delayMs);
+      this.playSfx("hit_hold_break", gainValue * 0.75, delayMs, "hitsound");
       return;
     }
     if (popup.judgement === "miss") return;
     if (popup.source === "junk") {
-      this.playSfx("hit_junk", gainValue, delayMs);
+      this.playSfx("hit_junk", gainValue, delayMs, "hitsound");
       return;
     }
     this.playCalibrationHit(popup.judgement, gainValue, delayMs);
+  }
+  playChannelPreview(channel) {
+    switch (channel) {
+      case "master":
+        this.playSfx("preview_master", 0.65, 0, "master");
+        return;
+      case "music":
+        this.playSfx("preview_music", 0.78, 0, "music");
+        return;
+      case "hitsound":
+        this.playSfx("hit_pure", 0.68, 0, "hitsound");
+        return;
+      case "combat":
+        this.playPannedSfx("impact_assault", 0.64, 0, 0, "combat");
+        return;
+      case "metronome":
+        this.playSfx("metro_accent", 0.6, 0, "metronome");
+        return;
+    }
   }
   synthesizeSong(song) {
     const cacheKey = song.groupId ?? song.id;
@@ -10812,6 +11236,277 @@ var ScrollSpeedModal = class {
   }
 };
 
+// src/web/volume_modal.ts
+var CHANNEL_LABEL_KEYS = {
+  master: "vol_ch_master",
+  music: "vol_ch_music",
+  hitsound: "vol_ch_hitsound",
+  combat: "vol_ch_combat",
+  metronome: "vol_ch_metronome"
+};
+var PRESET_LABEL_KEYS = {
+  balanced: "vol_preset_balanced",
+  rhythm: "vol_preset_rhythm",
+  combat: "vol_preset_combat",
+  music: "vol_preset_music"
+};
+function syncRangeSliderVisual(input, valueText) {
+  input.style.setProperty("--attr-min", input.min || "0");
+  input.style.setProperty("--attr-max", input.max || "100");
+  input.style.setProperty("--control-value", input.value);
+  input.setAttribute("aria-valuetext", valueText);
+}
+var VolumeModal = class {
+  dialogEl;
+  callbacks;
+  isOpen;
+  statusFeedback;
+  rowEls;
+  sliderEls;
+  valEls;
+  muteBtnEls;
+  testBtnEls;
+  presetBtnEls;
+  statusEl;
+  constructor(dialogEl, callbacks) {
+    this.dialogEl = dialogEl;
+    this.callbacks = callbacks;
+    this.isOpen = false;
+    this.statusFeedback = {
+      kind: "idle"
+    };
+    this.rowEls = {};
+    this.sliderEls = {};
+    this.valEls = {};
+    this.muteBtnEls = {};
+    this.testBtnEls = {};
+    this.presetBtnEls = [];
+    this.handleKeyDown = (e) => {
+      if (!this.isModalOpen()) return;
+      if (e.code === "Escape") {
+        e.stopPropagation();
+      }
+    };
+    for (const ch of AUDIO_CHANNEL_IDS) {
+      this.rowEls[ch] = dialogEl.querySelector(`[data-vol-row="${ch}"]`);
+      this.sliderEls[ch] = dialogEl.querySelector(`input[data-vol-slider="${ch}"]`);
+      this.valEls[ch] = dialogEl.querySelector(`[data-vol-val="${ch}"]`);
+      this.muteBtnEls[ch] = dialogEl.querySelector(`button[data-vol-mute="${ch}"]`);
+      this.testBtnEls[ch] = dialogEl.querySelector(`button[data-vol-test="${ch}"]`);
+    }
+    this.presetBtnEls = Array.from(dialogEl.querySelectorAll("button[data-vol-preset]"));
+    this.statusEl = dialogEl.querySelector("#volume-status");
+    this.bindEvents();
+  }
+  bindEvents() {
+    this.dialogEl.querySelector("#btn-volume-close")?.addEventListener("click", (e) => {
+      e.currentTarget.blur();
+      this.close();
+    });
+    this.dialogEl.querySelector("#btn-volume-done")?.addEventListener("click", (e) => {
+      e.currentTarget.blur();
+      this.close();
+    });
+    for (const ch of AUDIO_CHANNEL_IDS) {
+      const slider = this.sliderEls[ch];
+      slider?.addEventListener("input", () => {
+        const st = this.callbacks.getState();
+        const next = setChannelVolume(st.volume, ch, Number(slider.value));
+        this.statusFeedback = {
+          kind: "idle"
+        };
+        this.callbacks.onChangeVolume(next);
+        this.syncUI();
+      });
+      const muteBtn = this.muteBtnEls[ch];
+      muteBtn?.addEventListener("click", () => {
+        muteBtn.blur();
+        const st = this.callbacks.getState();
+        const next = toggleChannelMute(st.volume, ch);
+        this.statusFeedback = {
+          kind: "idle"
+        };
+        this.callbacks.onChangeVolume(next);
+        this.syncUI();
+      });
+      const testBtn = this.testBtnEls[ch];
+      testBtn?.addEventListener("click", () => {
+        testBtn.blur();
+        const st = this.callbacks.getState();
+        const { ctx, synth: synth2, mixer } = this.callbacks.getAudio();
+        if (ctx.state === "suspended") {
+          void ctx.resume();
+        }
+        mixer.applySettings(st.volume, true);
+        const audible = ch === "master" ? !st.volume.muted.master && st.volume.master > 0 : isPartAudible(st.volume, ch);
+        const pct = ch === "master" ? st.volume.muted.master ? 0 : st.volume.master : computeEffectivePartPercent(st.volume, ch);
+        if (audible) {
+          synth2.playChannelPreview(ch);
+          this.statusFeedback = {
+            kind: "tested",
+            channel: ch,
+            pct
+          };
+        } else {
+          this.statusFeedback = {
+            kind: "tested_silent",
+            channel: ch
+          };
+        }
+        this.syncUI();
+      });
+    }
+    this.presetBtnEls.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        btn.blur();
+        const presetId = btn.dataset.volPreset;
+        if (!presetId) return;
+        const st = this.callbacks.getState();
+        this.statusFeedback = {
+          kind: "preset",
+          presetId
+        };
+        this.callbacks.onChangeVolume(applyVolumePreset(st.volume, presetId));
+        this.syncUI();
+      });
+    });
+    this.dialogEl.querySelector("#btn-volume-reset")?.addEventListener("click", (e) => {
+      e.currentTarget.blur();
+      this.statusFeedback = {
+        kind: "reset"
+      };
+      this.callbacks.onChangeVolume(cloneVolumeSettings(DEFAULT_VOLUME_SETTINGS));
+      this.syncUI();
+    });
+    this.dialogEl.addEventListener("close", () => {
+      this.isOpen = false;
+      this.dialogEl.returnValue = "";
+      this.callbacks.onClose?.();
+    });
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      const isOutside = (e) => {
+        const r = this.dialogEl.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      this.dialogEl.addEventListener("pointerdown", (e) => {
+        pressedOutside = isOutside(e);
+      });
+      this.dialogEl.addEventListener("pointerup", (e) => {
+        if (pressedOutside && isOutside(e)) {
+          this.close();
+        }
+        pressedOutside = false;
+      });
+    }
+    window.addEventListener("keydown", this.handleKeyDown, true);
+  }
+  handleKeyDown;
+  open() {
+    if (this.isModalOpen()) return;
+    this.statusFeedback = {
+      kind: "idle"
+    };
+    this.isOpen = true;
+    if (!this.dialogEl.open) {
+      this.dialogEl.showModal();
+    }
+    animateModalOpenAfterLayout(this.dialogEl);
+    this.syncUI();
+  }
+  close() {
+    if (this.dialogEl.open) {
+      this.dialogEl.close();
+    } else {
+      this.isOpen = false;
+    }
+  }
+  isModalOpen() {
+    return this.isOpen && this.dialogEl.open;
+  }
+  syncUI() {
+    const st = this.callbacks.getState();
+    const loc = st.locale;
+    const vol = st.volume;
+    const masterMuted = vol.muted.master || vol.master === 0;
+    const mutedBadge = t(loc, "vol_muted_badge");
+    for (const ch of AUDIO_CHANNEL_IDS) {
+      const pct = vol[ch];
+      const isMuted = vol.muted[ch];
+      const row = this.rowEls[ch];
+      const slider = this.sliderEls[ch];
+      const valEl = this.valEls[ch];
+      const muteBtn = this.muteBtnEls[ch];
+      const channelName = t(loc, CHANNEL_LABEL_KEYS[ch]);
+      row?.classList.toggle("is-muted", isMuted || pct === 0);
+      row?.classList.toggle("is-master-muted", ch !== "master" && masterMuted);
+      if (slider) {
+        slider.value = String(pct);
+        const valueText = isMuted ? `${pct}% (${mutedBadge})` : `${pct}%`;
+        syncRangeSliderVisual(slider, valueText);
+      }
+      if (valEl) {
+        valEl.textContent = isMuted ? mutedBadge : `${pct}%`;
+        valEl.classList.toggle("is-muted-readout", isMuted || pct === 0);
+      }
+      if (muteBtn) {
+        muteBtn.classList.toggle("is-muted", isMuted || pct === 0);
+        muteBtn.setAttribute("aria-pressed", String(isMuted));
+        const label = t(loc, "vol_btn_mute_aria", {
+          channel: channelName
+        });
+        muteBtn.setAttribute("aria-label", label);
+        muteBtn.title = label;
+      }
+    }
+    this.presetBtnEls.forEach((btn) => {
+      const presetId = btn.dataset.volPreset;
+      btn.classList.toggle("active", Boolean(presetId && matchesVolumePreset(vol, presetId)));
+    });
+    this.renderStatus(loc, vol);
+  }
+  renderStatus(loc, vol) {
+    const fb = this.statusFeedback;
+    let text = "";
+    let toneClass = "";
+    if (fb.kind === "idle" && vol.muted.master) {
+      text = t(loc, "vol_status_master_muted");
+      toneClass = "is-error";
+    } else {
+      switch (fb.kind) {
+        case "idle":
+          text = t(loc, "vol_status_idle");
+          break;
+        case "tested":
+          text = t(loc, "vol_status_tested", {
+            channel: t(loc, CHANNEL_LABEL_KEYS[fb.channel]),
+            pct: fb.pct
+          });
+          toneClass = "is-ok";
+          break;
+        case "tested_silent":
+          text = t(loc, "vol_status_tested_silent", {
+            channel: t(loc, CHANNEL_LABEL_KEYS[fb.channel])
+          });
+          toneClass = "is-error";
+          break;
+        case "preset":
+          text = t(loc, "vol_status_preset", {
+            preset: t(loc, PRESET_LABEL_KEYS[fb.presetId])
+          });
+          toneClass = "is-ok";
+          break;
+        case "reset":
+          text = t(loc, "vol_status_reset");
+          toneClass = "is-ok";
+          break;
+      }
+    }
+    this.statusEl.textContent = text;
+    this.statusEl.className = toneClass ? `keybinds-status ${toneClass}` : "keybinds-status";
+  }
+};
+
 // src/web/main.ts
 var PREFS_KEY = "battlerhythm_prefs_v1";
 var HASH_BY_SCREEN = {
@@ -10862,13 +11557,15 @@ function savePrefs(s) {
       devMode: s.devMode,
       visual: s.visual,
       keybinds: s.keybinds,
-      fireKey: s.fireKey
+      fireKey: s.fireKey,
+      volume: s.volume
     }));
   } catch {
   }
 }
 var savedPrefs = loadSavedPrefs();
 var initialKeybinds = sanitizeKeybindConfig(savedPrefs.keybinds, savedPrefs.fireKey);
+var initialVolume = sanitizeVolumeSettings(savedPrefs.volume, savedPrefs.hitsoundEnabled);
 var settings = {
   locale: detectInitialLocale(),
   p1SongId: "neon_pulse",
@@ -10879,12 +11576,12 @@ var settings = {
   scoringMode: savedPrefs.scoringMode ?? "leak_penalty",
   fireMode: savedPrefs.fireMode ?? "manual",
   hitEffectStyle: savedPrefs.hitEffectStyle === "classic" ? "classic" : "enhanced",
-  hitsoundEnabled: savedPrefs.hitsoundEnabled ?? true,
+  hitsoundEnabled: !initialVolume.muted.hitsound,
   scrollApproachMs: savedPrefs.scrollApproachMs ?? 650,
   inputOffsetMs: savedPrefs.inputOffsetMs ?? savedPrefs.audioOffsetMs ?? 0,
   hitsoundOffsetMs: savedPrefs.hitsoundOffsetMs ?? 0,
   upscroll: savedPrefs.upscroll ?? false,
-  muted: false,
+  volume: initialVolume,
   devMode: savedPrefs.devMode ?? true,
   visual: sanitizeVisualTuning(savedPrefs.visual),
   keybinds: initialKeybinds.lanes,
@@ -10893,6 +11590,7 @@ var settings = {
 var currentScreen = "title";
 var activeMatchPlayerIndex = getPlayerIndexForSide(settings.visual.playerSide);
 var audioCtx = null;
+var mixerBus = null;
 var synth = null;
 var clock = null;
 var renderer = null;
@@ -10900,6 +11598,7 @@ var debugPanel = null;
 var calibrationModal = null;
 var scrollModal = null;
 var keybindsModal = null;
+var volumeModal = null;
 var inputManager = null;
 var activeEngine = null;
 var activeSong = null;
@@ -10938,19 +11637,22 @@ function ensureAudio() {
   if (!audioCtx) {
     const AudioCtor = window.AudioContext || window.webkitAudioContext;
     audioCtx = new AudioCtor();
-    synth = new ProceduralAudioSynth(audioCtx);
-    clock = new AudioClock(audioCtx);
+    mixerBus = new AudioMixerBus(audioCtx, settings.volume);
+    synth = new ProceduralAudioSynth(audioCtx, (ch) => mixerBus.getNode(ch));
+    clock = new AudioClock(audioCtx, mixerBus.getPartNode("music"));
   }
   if (audioCtx.state === "suspended") {
     audioCtx.resume().catch(() => {
     });
   }
   clock.userOffsetMs = settings.inputOffsetMs;
-  clock.setVolume(0.75, settings.muted);
+  clock.setVolume(1, false);
+  mixerBus.applySettings(settings.volume, true);
   return {
     ctx: audioCtx,
     synth,
-    clock
+    clock,
+    mixer: mixerBus
   };
 }
 function drawTitleBackdropFrame(ts) {
@@ -11050,7 +11752,8 @@ function syncToolbarLabels() {
   }
   const muteBtn = document.getElementById("btn-mute");
   if (muteBtn) {
-    muteBtn.textContent = t(settings.locale, settings.muted ? "btn_music_off" : "btn_music_on");
+    const musicAudible = isPartAudible(settings.volume, "music");
+    muteBtn.textContent = t(settings.locale, musicAudible ? "btn_music_on" : "btn_music_off");
   }
   const dbgBtn = document.getElementById("btn-debug");
   if (dbgBtn) {
@@ -11115,9 +11818,11 @@ function setLocale(locale) {
   syncScrollSummary();
   syncCalibrationSummary();
   syncKeybindsSummary();
+  syncVolumeControls();
   calibrationModal?.syncUI();
   scrollModal?.syncUI();
   keybindsModal?.syncUI();
+  volumeModal?.syncUI();
   activeMatchBanner = computeMatchBannerText();
   debugPanel?.setLocale(locale);
   if (lastMatchResult && currentScreen === "results") {
@@ -11436,6 +12141,7 @@ function bindTreeAndControls() {
   syncScrollSummary();
   syncCalibrationSummary();
   syncKeybindsSummary();
+  syncVolumeControls();
   syncVisualControls();
   botDiffSel.addEventListener("change", () => {
     settings.botDifficulty = botDiffSel.value;
@@ -11506,12 +12212,22 @@ function bindTreeAndControls() {
     savePrefs(settings);
     syncVisualControls();
   });
+  const masterVolRange = document.getElementById("opt-master-volume");
+  masterVolRange?.addEventListener("input", () => {
+    applyVolumeSettings(setChannelVolume(settings.volume, "master", Number(masterVolRange.value)));
+  });
+  document.getElementById("btn-settings-master-mute")?.addEventListener("click", (e) => {
+    e.currentTarget.blur();
+    applyVolumeSettings(toggleChannelMute(settings.volume, "master"));
+  });
   document.getElementById("btn-open-scroll")?.addEventListener("click", () => scrollModal?.open());
   document.getElementById("btn-settings-scroll")?.addEventListener("click", () => scrollModal?.open());
   document.getElementById("btn-open-calibration")?.addEventListener("click", () => calibrationModal?.open());
   document.getElementById("btn-settings-calib")?.addEventListener("click", () => calibrationModal?.open());
   document.getElementById("btn-open-keybinds")?.addEventListener("click", () => keybindsModal?.open());
   document.getElementById("btn-settings-keybinds")?.addEventListener("click", () => keybindsModal?.open());
+  document.getElementById("btn-open-volume")?.addEventListener("click", () => volumeModal?.open());
+  document.getElementById("btn-settings-volume")?.addEventListener("click", () => volumeModal?.open());
   document.getElementById("btn-start-match")?.addEventListener("click", () => {
     startNewMatch();
   });
@@ -11521,7 +12237,8 @@ function bindTreeAndControls() {
     const calibOpen = !document.getElementById("calibration-modal")?.classList.contains("hidden");
     const scrollOpen = !document.getElementById("scroll-modal")?.classList.contains("hidden");
     const keybindsOpen = Boolean(keybindsModal?.isModalOpen());
-    if (calibOpen || scrollOpen || keybindsOpen) return;
+    const volumeOpen = Boolean(volumeModal?.isModalOpen());
+    if (calibOpen || scrollOpen || keybindsOpen || volumeOpen) return;
     if (currentScreen === "title" && (e.code === "Enter" || e.code === "Space")) {
       e.preventDefault();
       enterFromTitle();
@@ -11781,17 +12498,68 @@ function syncKeybindsSummary() {
     if (el) el.textContent = summary;
   }
 }
-function toggleHitsound(forced) {
-  settings.hitsoundEnabled = forced ?? !settings.hitsoundEnabled;
+function syncVolumeControls() {
+  const loc = settings.locale;
+  const vol = settings.volume;
+  const mutedBadge = t(loc, "vol_muted_badge");
+  const fmtCh = (ch) => vol.muted[ch] ? mutedBadge : `${vol[ch]}%`;
+  const masterRange = document.getElementById("opt-master-volume");
+  if (masterRange) {
+    masterRange.value = String(vol.master);
+    const valText = vol.muted.master ? `${vol.master}% (${mutedBadge})` : `${vol.master}%`;
+    syncRangeSliderVisual(masterRange, valText);
+  }
+  const masterValEl = document.getElementById("val-master-volume");
+  if (masterValEl) {
+    masterValEl.textContent = fmtCh("master");
+    masterValEl.classList.toggle("is-muted-readout", vol.muted.master || vol.master === 0);
+  }
+  const masterMuteBtn = document.getElementById("btn-settings-master-mute");
+  if (masterMuteBtn) {
+    masterMuteBtn.classList.toggle("is-muted", vol.muted.master || vol.master === 0);
+    masterMuteBtn.setAttribute("aria-pressed", String(vol.muted.master));
+    const label = t(loc, "vol_btn_mute_aria", {
+      channel: t(loc, "vol_ch_master")
+    });
+    masterMuteBtn.setAttribute("aria-label", label);
+    masterMuteBtn.title = label;
+  }
+  const settingsSummary = document.getElementById("settings-volume-summary");
+  if (settingsSummary) {
+    settingsSummary.textContent = t(loc, "vol_summary_parts", {
+      music: fmtCh("music"),
+      hit: fmtCh("hitsound"),
+      sfx: fmtCh("combat"),
+      metro: fmtCh("metronome")
+    });
+  }
+  const lobbySummary = document.getElementById("lobby-volume-summary");
+  if (lobbySummary) {
+    lobbySummary.textContent = t(loc, "vol_summary_lobby", {
+      master: fmtCh("master"),
+      music: fmtCh("music")
+    });
+  }
+}
+function applyVolumeSettings(next, options) {
+  settings.volume = next;
+  settings.hitsoundEnabled = !next.muted.hitsound;
+  mixerBus?.applySettings(settings.volume, Boolean(options?.immediate));
   savePrefs(settings);
   const hitsoundChk = document.getElementById("opt-hitsound");
   if (hitsoundChk) hitsoundChk.checked = settings.hitsoundEnabled;
+  syncVolumeControls();
   syncToolbarLabels();
   syncCalibrationSummary();
   calibrationModal?.syncUI();
+  volumeModal?.syncUI();
   if (debugPanel && activeEngine) {
     debugPanel.syncConfig(activeConfig, activeEngine.getSnapshot().players[activeMatchPlayerIndex].isBot, settings.hitEffectStyle, settings.hitsoundEnabled);
   }
+}
+function toggleHitsound(forced) {
+  const nextEnabled = forced ?? !settings.hitsoundEnabled;
+  applyVolumeSettings(toggleChannelMute(settings.volume, "hitsound", !nextEnabled));
 }
 function gameLoop() {
   if (!activeEngine || !clock || !renderer) return;
@@ -11824,17 +12592,19 @@ function gameLoop() {
         if (oldest !== void 0) playedHitsoundIds.delete(oldest);
       }
     }
-    if (!settings.muted && synth) {
+    if (synth) {
+      const combatAudible = isPartAudible(settings.volume, "combat");
       for (const ef of snapshot.effects) {
         if (ef.id > lastSeenEffectId) {
           lastSeenEffectId = ef.id;
+          if (!combatAudible) continue;
           if (ef.type === "attack_sent") {
             synth.playAttackImpactSequence(ef.tier ?? "skirmish", ef.playerIndex, true);
           } else if (ef.type === "attack_canceled") {
-            synth.playPannedSfx("cancel", ef.playerIndex === yIdx ? 0.54 : 0.36, 40, 0);
+            synth.playPannedSfx("cancel", ef.playerIndex === yIdx ? 0.54 : 0.36, 40, 0, "combat");
           } else if (ef.type === "junk_spawned") {
             const pan = ef.playerIndex === 0 ? -0.22 : 0.22;
-            synth.playPannedSfx("junk_lock", ef.playerIndex === yIdx ? 0.48 : 0.28, 0, pan);
+            synth.playPannedSfx("junk_lock", ef.playerIndex === yIdx ? 0.48 : 0.28, 0, pan, "combat");
           }
         }
       }
@@ -12030,6 +12800,17 @@ function init() {
       calibrationModal?.syncUI();
     }
   });
+  const volumeEl = document.getElementById("volume-modal");
+  volumeModal = new VolumeModal(volumeEl, {
+    getAudio: () => ensureAudio(),
+    getState: () => ({
+      locale: settings.locale,
+      volume: settings.volume
+    }),
+    onChangeVolume: (nextVol) => {
+      applyVolumeSettings(nextVol);
+    }
+  });
   bindTreeAndControls();
   setLocale(settings.locale);
   inputManager = new InputManager({
@@ -12067,9 +12848,7 @@ function init() {
     setHitEffectStyle(settings.hitEffectStyle === "enhanced" ? "classic" : "enhanced");
   });
   document.getElementById("btn-mute")?.addEventListener("click", () => {
-    settings.muted = !settings.muted;
-    clock?.setVolume(0.75, settings.muted);
-    syncToolbarLabels();
+    applyVolumeSettings(toggleChannelMute(settings.volume, "music"));
   });
   document.getElementById("btn-quit-match")?.addEventListener("click", () => {
     stopCurrentMatch();
@@ -12079,6 +12858,7 @@ function init() {
   document.getElementById("btn-pause-scroll")?.addEventListener("click", () => scrollModal?.open());
   document.getElementById("btn-pause-calibration")?.addEventListener("click", () => calibrationModal?.open());
   document.getElementById("btn-pause-keybinds")?.addEventListener("click", () => keybindsModal?.open());
+  document.getElementById("btn-pause-volume")?.addEventListener("click", () => volumeModal?.open());
   document.getElementById("btn-restart")?.addEventListener("click", () => {
     if (activeSong) {
       activeMatchBannerMode = {

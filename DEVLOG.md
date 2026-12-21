@@ -13,7 +13,27 @@
 
 ---
 
-## `v0.1.7.1` — 2026-12-21（目前版本）
+## `v0.1.8.0` — 2026-12-21（目前版本）
+**主題：主音量設定控制與多聲道細部音量混音彈窗（Web Audio 獨立匯流排、各聲道試聽、混音預設與持久化）**
+
+### 主要變更
+1. **多聲道 Web Audio 混音匯流排與感知音量曲線**（[audio_mixer.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/audio_mixer.ts)、[audio_clock.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/audio_clock.ts)、[audio_synth.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/audio_synth.ts)）
+   - 建立獨立 `AudioMixerBus`（`music`、`hitsound`、`combat`、`metronome` → `masterGain` → `destination`），將背景音樂、打擊音、攻防戰鬥音效與 120 BPM 校準節拍器全面納入即時混音路由，並於 `AudioContext` 運作中以平滑斜坡（`setTargetAtTime`）消除拖曳雜音。
+   - 採用 `p^1.5` 感知音量曲線（0% 靜音、100% 滿額輸出），並於 [audio_synth.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/audio_synth.ts) 新增各聲道即時試聽音源（含主音量確認音、背景音樂和弦試聽、純淨打擊音、攻防「咔—啦！」撞擊音與木魚重拍音）。
+2. **設定頁主音量直接調整與原生 `<dialog>` 細部音量混音彈窗**（[volume_modal.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/volume_modal.ts)、[index.html](file:///Users/hkg/Documents/BattleRhythm/public/index.html)、[style.css](file:///Users/hkg/Documents/BattleRhythm/public/style.css)、[main.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/main.ts)）
+   - 解鎖「設定 → 音訊與延遲」的音量設定：設定頁可直接拖曳**主音量滑桿（0%–100%）**並一鍵靜音，下方提供「設定細部音量」按鈕與即時四聲道摘要，並同步於模擬對戰大廳與對戰暫停選單新增快捷入口。
+   - 細部音量彈窗採原生頂層 `<dialog closedby="any">`（含 Safari 點擊外部關閉降級與跨瀏覽器自訂滑桿進度條），提供主音量與 4 個獨立聲道（背景音樂、打擊音效、攻防戰鬥音效、校準節拍器）的滑桿、個別靜音（打擊音靜音與全站 `Play Hitsounds` 單一真相來源雙向同步）、即時「試聽」按鈕、4 組混音預設（均衡／打譜專注／激戰衝擊／純享音樂）、恢復預設與 `localStorage` 自動持久化。
+3. **三語系完整同步與版本更新**（[i18n.ts](file:///Users/hkg/Documents/BattleRhythm/src/web/i18n.ts)、[index.html](file:///Users/hkg/Documents/BattleRhythm/public/index.html)）
+   - 補齊 `EN / 繁中 / 简中` 全套音量與混音器翻譯，並推進第三位功能版本號至 **`v0.1.8.0`**。
+
+### 驗證結果
+- `deno task check`：0 錯誤
+- `deno task test`：**40 passed / 0 failed**（含新增 [audio_mixer_test.ts](file:///Users/hkg/Documents/BattleRhythm/tests/audio_mixer_test.ts) 與 `i18n_test.ts`）
+- `deno task build`：`public/app.js` 同步重建完成
+
+---
+
+## `v0.1.7.1` — 2026-12-21
 **主題：自訂按鍵彈窗（4K 軌道＋攻擊鍵逐鍵錄製、五鍵互換與全介面即時同步）**
 
 ### 主要變更

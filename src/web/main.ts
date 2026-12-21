@@ -26,6 +26,14 @@ import {
   unregisterImportedPack,
 } from '../songs/index.ts';
 import { AudioClock } from './audio_clock.ts';
+import {
+  AudioMixerBus,
+  type VolumeSettings,
+  isPartAudible,
+  sanitizeVolumeSettings,
+  setChannelVolume,
+  toggleChannelMute,
+} from './audio_mixer.ts';
 import { ProceduralAudioSynth } from './audio_synth.ts';
 import { CalibrationModal } from './calibration_modal.ts';
 import { DebugPanel } from './debug_panel.ts';
@@ -70,6 +78,7 @@ import {
   getPlayerIndexForSide,
   sanitizeVisualTuning,
 } from './visual_theme.ts';
+import { VolumeModal, syncRangeSliderVisual } from './volume_modal.ts';
 
 type ScreenId =
   | 'title'
@@ -96,7 +105,7 @@ interface AppSettings {
   inputOffsetMs: number;
   hitsoundOffsetMs: number;
   upscroll: boolean;
-  muted: boolean;
+  volume: VolumeSettings;
   devMode: boolean;
   visual: VisualTuningPrefs;
   keybinds: LaneKeybinds;
@@ -160,6 +169,7 @@ function savePrefs(s: AppSettings): void {
         visual: s.visual,
         keybinds: s.keybinds,
         fireKey: s.fireKey,
+        volume: s.volume,
       }),
     );
   } catch {
@@ -169,6 +179,7 @@ function savePrefs(s: AppSettings): void {
 
 const savedPrefs = loadSavedPrefs();
 const initialKeybinds = sanitizeKeybindConfig(savedPrefs.keybinds, savedPrefs.fireKey);
+const initialVolume = sanitizeVolumeSettings(savedPrefs.volume, savedPrefs.hitsoundEnabled);
 
 const settings: AppSettings = {
   locale: detectInitialLocale(),
@@ -180,12 +191,12 @@ const settings: AppSettings = {
   scoringMode: savedPrefs.scoringMode ?? 'leak_penalty',
   fireMode: savedPrefs.fireMode ?? 'manual',
   hitEffectStyle: savedPrefs.hitEffectStyle === 'classic' ? 'classic' : 'enhanced',
-  hitsoundEnabled: savedPrefs.hitsoundEnabled ?? true,
+  hitsoundEnabled: !initialVolume.muted.hitsound,
   scrollApproachMs: savedPrefs.scrollApproachMs ?? 650,
   inputOffsetMs: savedPrefs.inputOffsetMs ?? savedPrefs.audioOffsetMs ?? 0,
   hitsoundOffsetMs: savedPrefs.hitsoundOffsetMs ?? 0,
   upscroll: savedPrefs.upscroll ?? false,
-  muted: false,
+  volume: initialVolume,
   devMode: savedPrefs.devMode ?? true,
   visual: sanitizeVisualTuning(savedPrefs.visual),
   keybinds: initialKeybinds.lanes,
@@ -196,6 +207,7 @@ let currentScreen: ScreenId = 'title';
 let activeMatchPlayerIndex: 0 | 1 = getPlayerIndexForSide(settings.visual.playerSide);
 
 let audioCtx: AudioContext | null = null;
+let mixerBus: AudioMixerBus | null = null;
 let synth: ProceduralAudioSynth | null = null;
 let clock: AudioClock | null = null;
 let renderer: BattleRenderer | null = null;
@@ -203,6 +215,7 @@ let debugPanel: DebugPanel | null = null;
 let calibrationModal: CalibrationModal | null = null;
 let scrollModal: ScrollSpeedModal | null = null;
 let keybindsModal: KeybindsModal | null = null;
+let volumeModal: VolumeModal | null = null;
 let inputManager: InputManager | null = null;
 
 let activeEngine: MatchEngine | null = null;
@@ -248,20 +261,27 @@ const songListEl = document.getElementById('song-list') as HTMLElement;
 const rouletteBanner = document.getElementById('roulette-banner') as HTMLElement;
 const oszStatusEl = document.getElementById('osz-status') as HTMLElement;
 
-function ensureAudio(): { ctx: AudioContext; synth: ProceduralAudioSynth; clock: AudioClock } {
+function ensureAudio(): {
+  ctx: AudioContext;
+  synth: ProceduralAudioSynth;
+  clock: AudioClock;
+  mixer: AudioMixerBus;
+} {
   if (!audioCtx) {
     const AudioCtor = window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     audioCtx = new AudioCtor();
-    synth = new ProceduralAudioSynth(audioCtx);
-    clock = new AudioClock(audioCtx);
+    mixerBus = new AudioMixerBus(audioCtx, settings.volume);
+    synth = new ProceduralAudioSynth(audioCtx, (ch) => mixerBus!.getNode(ch));
+    clock = new AudioClock(audioCtx, mixerBus.getPartNode('music'));
   }
   if (audioCtx.state === 'suspended') {
     audioCtx.resume().catch(() => {});
   }
   clock!.userOffsetMs = settings.inputOffsetMs;
-  clock!.setVolume(0.75, settings.muted);
-  return { ctx: audioCtx, synth: synth!, clock: clock! };
+  clock!.setVolume(1.0, false);
+  mixerBus!.applySettings(settings.volume, true);
+  return { ctx: audioCtx, synth: synth!, clock: clock!, mixer: mixerBus! };
 }
 
 function drawTitleBackdropFrame(ts: number): void {
@@ -380,7 +400,8 @@ function syncToolbarLabels(): void {
   }
   const muteBtn = document.getElementById('btn-mute');
   if (muteBtn) {
-    muteBtn.textContent = t(settings.locale, settings.muted ? 'btn_music_off' : 'btn_music_on');
+    const musicAudible = isPartAudible(settings.volume, 'music');
+    muteBtn.textContent = t(settings.locale, musicAudible ? 'btn_music_on' : 'btn_music_off');
   }
   const dbgBtn = document.getElementById('btn-debug');
   if (dbgBtn) {
@@ -454,9 +475,11 @@ function setLocale(locale: Locale): void {
   syncScrollSummary();
   syncCalibrationSummary();
   syncKeybindsSummary();
+  syncVolumeControls();
   calibrationModal?.syncUI();
   scrollModal?.syncUI();
   keybindsModal?.syncUI();
+  volumeModal?.syncUI();
   activeMatchBanner = computeMatchBannerText();
   debugPanel?.setLocale(locale);
   if (lastMatchResult && currentScreen === 'results') {
@@ -814,6 +837,7 @@ function bindTreeAndControls(): void {
   syncScrollSummary();
   syncCalibrationSummary();
   syncKeybindsSummary();
+  syncVolumeControls();
   syncVisualControls();
 
   botDiffSel.addEventListener('change', () => {
@@ -886,6 +910,16 @@ function bindTreeAndControls(): void {
     syncVisualControls();
   });
 
+  // Settings direct Master Volume slider & mute button ([1.3.2])
+  const masterVolRange = document.getElementById('opt-master-volume') as HTMLInputElement | null;
+  masterVolRange?.addEventListener('input', () => {
+    applyVolumeSettings(setChannelVolume(settings.volume, 'master', Number(masterVolRange.value)));
+  });
+  document.getElementById('btn-settings-master-mute')?.addEventListener('click', (e) => {
+    (e.currentTarget as HTMLButtonElement).blur();
+    applyVolumeSettings(toggleChannelMute(settings.volume, 'master'));
+  });
+
   // Modal Open Triggers (both Simulated Battle Lobby and Settings)
   document.getElementById('btn-open-scroll')?.addEventListener('click', () => scrollModal?.open());
   document.getElementById('btn-settings-scroll')?.addEventListener('click', () => scrollModal?.open());
@@ -893,6 +927,8 @@ function bindTreeAndControls(): void {
   document.getElementById('btn-settings-calib')?.addEventListener('click', () => calibrationModal?.open());
   document.getElementById('btn-open-keybinds')?.addEventListener('click', () => keybindsModal?.open());
   document.getElementById('btn-settings-keybinds')?.addEventListener('click', () => keybindsModal?.open());
+  document.getElementById('btn-open-volume')?.addEventListener('click', () => volumeModal?.open());
+  document.getElementById('btn-settings-volume')?.addEventListener('click', () => volumeModal?.open());
 
   document.getElementById('btn-start-match')?.addEventListener('click', () => {
     startNewMatch();
@@ -906,7 +942,8 @@ function bindTreeAndControls(): void {
     const calibOpen = !document.getElementById('calibration-modal')?.classList.contains('hidden');
     const scrollOpen = !document.getElementById('scroll-modal')?.classList.contains('hidden');
     const keybindsOpen = Boolean(keybindsModal?.isModalOpen());
-    if (calibOpen || scrollOpen || keybindsOpen) return;
+    const volumeOpen = Boolean(volumeModal?.isModalOpen());
+    if (calibOpen || scrollOpen || keybindsOpen || volumeOpen) return;
 
     if (currentScreen === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
       e.preventDefault();
@@ -1203,14 +1240,69 @@ function syncKeybindsSummary(): void {
   }
 }
 
-function toggleHitsound(forced?: boolean): void {
-  settings.hitsoundEnabled = forced ?? !settings.hitsoundEnabled;
+function syncVolumeControls(): void {
+  const loc = settings.locale;
+  const vol = settings.volume;
+  const mutedBadge = t(loc, 'vol_muted_badge');
+  const fmtCh = (ch: 'master' | 'music' | 'hitsound' | 'combat' | 'metronome') =>
+    vol.muted[ch] ? mutedBadge : `${vol[ch]}%`;
+
+  const masterRange = document.getElementById('opt-master-volume') as HTMLInputElement | null;
+  if (masterRange) {
+    masterRange.value = String(vol.master);
+    const valText = vol.muted.master ? `${vol.master}% (${mutedBadge})` : `${vol.master}%`;
+    syncRangeSliderVisual(masterRange, valText);
+  }
+
+  const masterValEl = document.getElementById('val-master-volume');
+  if (masterValEl) {
+    masterValEl.textContent = fmtCh('master');
+    masterValEl.classList.toggle('is-muted-readout', vol.muted.master || vol.master === 0);
+  }
+
+  const masterMuteBtn = document.getElementById('btn-settings-master-mute') as HTMLButtonElement | null;
+  if (masterMuteBtn) {
+    masterMuteBtn.classList.toggle('is-muted', vol.muted.master || vol.master === 0);
+    masterMuteBtn.setAttribute('aria-pressed', String(vol.muted.master));
+    const label = t(loc, 'vol_btn_mute_aria', { channel: t(loc, 'vol_ch_master') });
+    masterMuteBtn.setAttribute('aria-label', label);
+    masterMuteBtn.title = label;
+  }
+
+  const settingsSummary = document.getElementById('settings-volume-summary');
+  if (settingsSummary) {
+    settingsSummary.textContent = t(loc, 'vol_summary_parts', {
+      music: fmtCh('music'),
+      hit: fmtCh('hitsound'),
+      sfx: fmtCh('combat'),
+      metro: fmtCh('metronome'),
+    });
+  }
+
+  const lobbySummary = document.getElementById('lobby-volume-summary');
+  if (lobbySummary) {
+    lobbySummary.textContent = t(loc, 'vol_summary_lobby', {
+      master: fmtCh('master'),
+      music: fmtCh('music'),
+    });
+  }
+}
+
+function applyVolumeSettings(next: VolumeSettings, options?: { immediate?: boolean }): void {
+  settings.volume = next;
+  settings.hitsoundEnabled = !next.muted.hitsound;
+  mixerBus?.applySettings(settings.volume, Boolean(options?.immediate));
   savePrefs(settings);
+
   const hitsoundChk = document.getElementById('opt-hitsound') as HTMLInputElement | null;
   if (hitsoundChk) hitsoundChk.checked = settings.hitsoundEnabled;
+
+  syncVolumeControls();
   syncToolbarLabels();
   syncCalibrationSummary();
   calibrationModal?.syncUI();
+  volumeModal?.syncUI();
+
   if (debugPanel && activeEngine) {
     debugPanel.syncConfig(
       activeConfig,
@@ -1219,6 +1311,11 @@ function toggleHitsound(forced?: boolean): void {
       settings.hitsoundEnabled,
     );
   }
+}
+
+function toggleHitsound(forced?: boolean): void {
+  const nextEnabled = forced ?? !settings.hitsoundEnabled;
+  applyVolumeSettings(toggleChannelMute(settings.volume, 'hitsound', !nextEnabled));
 }
 
 function gameLoop(): void {
@@ -1257,17 +1354,19 @@ function gameLoop(): void {
       }
     }
 
-    if (!settings.muted && synth) {
+    if (synth) {
+      const combatAudible = isPartAudible(settings.volume, 'combat');
       for (const ef of snapshot.effects) {
         if (ef.id > lastSeenEffectId) {
           lastSeenEffectId = ef.id;
+          if (!combatAudible) continue;
           if (ef.type === 'attack_sent') {
             synth.playAttackImpactSequence(ef.tier ?? 'skirmish', ef.playerIndex, true);
           } else if (ef.type === 'attack_canceled') {
-            synth.playPannedSfx('cancel', ef.playerIndex === yIdx ? 0.54 : 0.36, 40, 0);
+            synth.playPannedSfx('cancel', ef.playerIndex === yIdx ? 0.54 : 0.36, 40, 0, 'combat');
           } else if (ef.type === 'junk_spawned') {
             const pan = ef.playerIndex === 0 ? -0.22 : 0.22;
-            synth.playPannedSfx('junk_lock', ef.playerIndex === yIdx ? 0.48 : 0.28, 0, pan);
+            synth.playPannedSfx('junk_lock', ef.playerIndex === yIdx ? 0.48 : 0.28, 0, pan, 'combat');
           }
         }
       }
@@ -1480,6 +1579,18 @@ function init(): void {
     },
   });
 
+  const volumeEl = document.getElementById('volume-modal') as HTMLDialogElement;
+  volumeModal = new VolumeModal(volumeEl, {
+    getAudio: () => ensureAudio(),
+    getState: () => ({
+      locale: settings.locale,
+      volume: settings.volume,
+    }),
+    onChangeVolume: (nextVol) => {
+      applyVolumeSettings(nextVol);
+    },
+  });
+
   bindTreeAndControls();
   setLocale(settings.locale);
 
@@ -1517,9 +1628,7 @@ function init(): void {
     setHitEffectStyle(settings.hitEffectStyle === 'enhanced' ? 'classic' : 'enhanced');
   });
   document.getElementById('btn-mute')?.addEventListener('click', () => {
-    settings.muted = !settings.muted;
-    clock?.setVolume(0.75, settings.muted);
-    syncToolbarLabels();
+    applyVolumeSettings(toggleChannelMute(settings.volume, 'music'));
   });
   document.getElementById('btn-quit-match')?.addEventListener('click', () => {
     stopCurrentMatch();
@@ -1531,6 +1640,7 @@ function init(): void {
   document.getElementById('btn-pause-scroll')?.addEventListener('click', () => scrollModal?.open());
   document.getElementById('btn-pause-calibration')?.addEventListener('click', () => calibrationModal?.open());
   document.getElementById('btn-pause-keybinds')?.addEventListener('click', () => keybindsModal?.open());
+  document.getElementById('btn-pause-volume')?.addEventListener('click', () => volumeModal?.open());
   document.getElementById('btn-restart')?.addEventListener('click', () => {
     if (activeSong) {
       activeMatchBannerMode = { type: 'locked', songId: activeSong.id };

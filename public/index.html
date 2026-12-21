@@ -31,7 +31,7 @@
         <header class="title-top">
           <div class="brand-badges">
             <span class="brand-tag" data-i18n="brand_tag">4K MANIA × JUNK BATTLE</span>
-            <span class="version-pill">v0.1.7.1 · MASTER UI</span>
+            <span class="version-pill">v0.1.8.0 · MASTER UI</span>
           </div>
           <div class="lang-switcher" role="group" aria-label="Language" data-stop-title="1">
             <button type="button" class="lang-btn" data-lang="en">EN</button>
@@ -355,11 +355,19 @@
               </button>
             </div>
 
-            <div class="calib-entry-box calib-entry-box-full">
+            <div class="calib-entry-box">
               <span class="field-lbl" data-i18n="opt_keybinds">Custom Keybinds (4K + Attack)</span>
               <button type="button" id="btn-open-keybinds" class="calib-open-btn">
                 <span data-i18n="btn_open_keybinds">Configure Keybinds</span>
                 <small id="lobby-keybinds-summary">D · F · J · K + SPACE</small>
+              </button>
+            </div>
+
+            <div class="calib-entry-box">
+              <span class="field-lbl" data-i18n="vol_mixer_title">Channel Volume Mixer</span>
+              <button type="button" id="btn-open-volume" class="calib-open-btn">
+                <span data-i18n="btn_open_volume">Fine-Tune Channels</span>
+                <small id="lobby-volume-summary">Master 80% · Music 85%</small>
               </button>
             </div>
           </div>
@@ -454,10 +462,24 @@
           <div class="st-pane hidden" data-st-pane="audio">
             <div class="st-row">
               <div class="st-row-info">
-                <strong data-i18n="opt_calibration">Timing & Hitsound Calibration</strong>
-                <span id="settings-offset-summary" class="st-row-desc">Input: 0ms • Hit: 0ms</span>
+                <label for="opt-master-volume" class="st-row-label" data-i18n="vol_master_title">Master Volume</label>
+                <span class="st-row-desc" data-i18n="vol_master_desc">Global output volume for all game audio (0%–100%).</span>
               </div>
-              <button type="button" id="btn-settings-calib" class="ghost-btn" data-i18n="btn_open_calibration">Open Offset Calibration</button>
+              <div class="st-volume-ctrl">
+                <button type="button" id="btn-settings-master-mute" class="vol-mute-btn" aria-pressed="false" aria-label="Toggle mute for Master Volume">
+                  <svg class="vol-icon-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                  <svg class="vol-icon-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+                </button>
+                <input type="range" id="opt-master-volume" min="0" max="100" step="1" value="80" class="st-range vol-slider" aria-valuetext="80%" />
+                <span id="val-master-volume" class="mono-readout vol-pct-readout">80%</span>
+              </div>
+            </div>
+            <div class="st-row">
+              <div class="st-row-info">
+                <strong data-i18n="vol_mixer_title">Channel Volume Mixer</strong>
+                <span id="settings-volume-summary" class="st-row-desc">Music 85% · Hit 100% · SFX 85% · Metro 85%</span>
+              </div>
+              <button type="button" id="btn-settings-volume" class="ghost-btn" data-i18n="btn_open_volume">Fine-Tune Channels</button>
             </div>
             <div class="st-row">
               <div class="st-row-info">
@@ -465,15 +487,12 @@
               </div>
               <input type="checkbox" id="opt-hitsound" class="st-check" checked />
             </div>
-            <div class="st-row is-locked">
+            <div class="st-row">
               <div class="st-row-info">
-                <div class="st-row-title-line">
-                  <strong data-i18n="st_locked_mixer">4-Channel Volume Mixer</strong>
-                  <span class="locked-pill" data-i18n="badge_locked_phase1">Coming Soon · Phase 1</span>
-                </div>
-                <span class="st-row-desc" data-i18n="st_locked_mixer_desc">Independent sliders for Master, Music, Hitsound, and Combat SFX.</span>
+                <strong data-i18n="opt_calibration">Timing & Hitsound Calibration</strong>
+                <span id="settings-offset-summary" class="st-row-desc">Input: 0ms • Hit: 0ms</span>
               </div>
-              <input type="range" disabled aria-disabled="true" tabindex="-1" value="75" class="st-range" />
+              <button type="button" id="btn-settings-calib" class="ghost-btn" data-i18n="btn_open_calibration">Open Offset Calibration</button>
             </div>
           </div>
 
@@ -655,6 +674,7 @@
             <button id="btn-pause-scroll" class="ghost-btn" type="button" data-i18n="btn_pause_scroll">Scroll Speed</button>
             <button id="btn-pause-calibration" class="ghost-btn" type="button" data-i18n="btn_pause_calibration">Delay Calibration (Offset)</button>
             <button id="btn-pause-keybinds" class="ghost-btn" type="button" data-i18n="btn_pause_keybinds">Custom Keybinds</button>
+            <button id="btn-pause-volume" class="ghost-btn" type="button" data-i18n="btn_pause_volume">Volume Mixer</button>
             <button id="btn-restart" class="ghost-btn" type="button" data-i18n="btn_restart">Restart Match</button>
             <button id="btn-abort" class="ghost-btn" type="button" data-i18n="btn_abort">Return to Lobby</button>
           </div>
@@ -915,6 +935,123 @@
           <div class="keybinds-footer-actions">
             <button type="button" id="btn-keybinds-reset" class="ghost-btn" data-i18n="keybinds_btn_reset">Reset Defaults</button>
             <button type="button" id="btn-keybinds-done" class="primary-btn" data-i18n="calib_btn_done">Done</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- NATIVE TOP-LAYER AUDIO VOLUME MIXER MODAL -->
+    <dialog id="volume-modal" class="volume-dialog" aria-labelledby="volume-title" closedby="any">
+      <div class="modal-card volume-card f1-panel f1-volt f1-reticle">
+        <div class="calib-header">
+          <div>
+            <h1 id="volume-title" class="keybinds-title" data-i18n="vol_modal_title">Audio Volume Mixer</h1>
+            <p class="calib-subtitle" data-i18n="vol_modal_subtitle">Adjust Master level and fine-tune each audio channel. Click Test to preview any part.</p>
+          </div>
+          <button type="button" id="btn-volume-close" class="calib-close-btn" aria-label="Close">×</button>
+        </div>
+
+        <div class="vol-row vol-row-master" data-vol-row="master">
+          <div class="vol-row-meta">
+            <label for="vol-slider-master" class="vol-ch-name" data-i18n="vol_ch_master">Master Volume</label>
+            <span class="vol-ch-desc" data-i18n="vol_ch_master_desc">Scales all channels proportionally.</span>
+          </div>
+          <div class="vol-row-controls">
+            <button type="button" class="vol-mute-btn" data-vol-mute="master" aria-pressed="false" aria-label="Toggle mute for Master Volume">
+              <svg class="vol-icon-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              <svg class="vol-icon-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+            </button>
+            <input type="range" id="vol-slider-master" data-vol-slider="master" min="0" max="100" step="1" value="80" class="vol-slider vol-slider-master" aria-valuetext="80%" autofocus />
+            <span class="mono-readout vol-pct-readout" data-vol-val="master">80%</span>
+            <button type="button" class="vol-test-btn" data-vol-test="master" data-i18n="vol_btn_test">Test</button>
+          </div>
+        </div>
+
+        <div class="vol-section-head">
+          <span class="mono-tag" data-i18n="vol_section_parts">CHANNEL PARTS</span>
+        </div>
+
+        <div class="vol-rack">
+          <div class="vol-row vol-row-music" data-vol-row="music">
+            <div class="vol-row-meta">
+              <label for="vol-slider-music" class="vol-ch-name" data-i18n="vol_ch_music">Music (BGM)</label>
+              <span class="vol-ch-desc" data-i18n="vol_ch_music_desc">Built-in tracks and imported .osz song audio.</span>
+            </div>
+            <div class="vol-row-controls">
+              <button type="button" class="vol-mute-btn" data-vol-mute="music" aria-pressed="false" aria-label="Toggle mute for Music (BGM)">
+                <svg class="vol-icon-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                <svg class="vol-icon-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+              </button>
+              <input type="range" id="vol-slider-music" data-vol-slider="music" min="0" max="100" step="1" value="85" class="vol-slider vol-slider-music" aria-valuetext="85%" />
+              <span class="mono-readout vol-pct-readout" data-vol-val="music">85%</span>
+              <button type="button" class="vol-test-btn" data-vol-test="music" data-i18n="vol_btn_test">Test</button>
+            </div>
+          </div>
+
+          <div class="vol-row vol-row-hitsound" data-vol-row="hitsound">
+            <div class="vol-row-meta">
+              <label for="vol-slider-hitsound" class="vol-ch-name" data-i18n="vol_ch_hitsound">Hitsounds</label>
+              <span class="vol-ch-desc" data-i18n="vol_ch_hitsound_desc">Key tap clicks, hold releases, and Junk defuse chimes.</span>
+            </div>
+            <div class="vol-row-controls">
+              <button type="button" class="vol-mute-btn" data-vol-mute="hitsound" aria-pressed="false" aria-label="Toggle mute for Hitsounds">
+                <svg class="vol-icon-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                <svg class="vol-icon-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+              </button>
+              <input type="range" id="vol-slider-hitsound" data-vol-slider="hitsound" min="0" max="100" step="1" value="100" class="vol-slider vol-slider-hitsound" aria-valuetext="100%" />
+              <span class="mono-readout vol-pct-readout" data-vol-val="hitsound">100%</span>
+              <button type="button" class="vol-test-btn" data-vol-test="hitsound" data-i18n="vol_btn_test">Test</button>
+            </div>
+          </div>
+
+          <div class="vol-row vol-row-combat" data-vol-row="combat">
+            <div class="vol-row-meta">
+              <label for="vol-slider-combat" class="vol-ch-name" data-i18n="vol_ch_combat">Combat SFX</label>
+              <span class="vol-ch-desc" data-i18n="vol_ch_combat_desc">Attack launches, "KA-LA!" impacts, shield parries, and Junk drops.</span>
+            </div>
+            <div class="vol-row-controls">
+              <button type="button" class="vol-mute-btn" data-vol-mute="combat" aria-pressed="false" aria-label="Toggle mute for Combat SFX">
+                <svg class="vol-icon-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                <svg class="vol-icon-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+              </button>
+              <input type="range" id="vol-slider-combat" data-vol-slider="combat" min="0" max="100" step="1" value="85" class="vol-slider vol-slider-combat" aria-valuetext="85%" />
+              <span class="mono-readout vol-pct-readout" data-vol-val="combat">85%</span>
+              <button type="button" class="vol-test-btn" data-vol-test="combat" data-i18n="vol_btn_test">Test</button>
+            </div>
+          </div>
+
+          <div class="vol-row vol-row-metronome" data-vol-row="metronome">
+            <div class="vol-row-meta">
+              <label for="vol-slider-metronome" class="vol-ch-name" data-i18n="vol_ch_metronome">Metronome (Calibration)</label>
+              <span class="vol-ch-desc" data-i18n="vol_ch_metronome_desc">120 BPM woodblock beat ticks in Delay Calibration.</span>
+            </div>
+            <div class="vol-row-controls">
+              <button type="button" class="vol-mute-btn" data-vol-mute="metronome" aria-pressed="false" aria-label="Toggle mute for Metronome (Calibration)">
+                <svg class="vol-icon-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                <svg class="vol-icon-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+              </button>
+              <input type="range" id="vol-slider-metronome" data-vol-slider="metronome" min="0" max="100" step="1" value="85" class="vol-slider vol-slider-metronome" aria-valuetext="85%" />
+              <span class="mono-readout vol-pct-readout" data-vol-val="metronome">85%</span>
+              <button type="button" class="vol-test-btn" data-vol-test="metronome" data-i18n="vol_btn_test">Test</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="volume-status" class="keybinds-status" role="status" aria-live="polite">
+          Changes apply live in real time and save automatically.
+        </div>
+
+        <div class="keybinds-footer">
+          <div class="keybinds-presets">
+            <span class="mono-meta" data-i18n="vol_presets_label">Mix Presets</span>
+            <button type="button" class="scroll-chip-btn" data-vol-preset="balanced" data-i18n="vol_preset_balanced">Balanced</button>
+            <button type="button" class="scroll-chip-btn" data-vol-preset="rhythm" data-i18n="vol_preset_rhythm">Rhythm</button>
+            <button type="button" class="scroll-chip-btn" data-vol-preset="combat" data-i18n="vol_preset_combat">Clash</button>
+            <button type="button" class="scroll-chip-btn" data-vol-preset="music" data-i18n="vol_preset_music">Music</button>
+          </div>
+          <div class="keybinds-footer-actions">
+            <button type="button" id="btn-volume-reset" class="ghost-btn" data-i18n="vol_btn_reset">Reset Defaults</button>
+            <button type="button" id="btn-volume-done" class="primary-btn" data-i18n="calib_btn_done">Done</button>
           </div>
         </div>
       </div>
