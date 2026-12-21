@@ -31,7 +31,7 @@
         <header class="title-top">
           <div class="brand-badges">
             <span class="brand-tag" data-i18n="brand_tag">4K MANIA × JUNK BATTLE</span>
-            <span class="version-pill">v0.1.7.0 · MASTER UI</span>
+            <span class="version-pill">v0.1.7.1 · MASTER UI</span>
           </div>
           <div class="lang-switcher" role="group" aria-label="Language" data-stop-title="1">
             <button type="button" class="lang-btn" data-lang="en">EN</button>
@@ -356,10 +356,10 @@
             </div>
 
             <div class="calib-entry-box calib-entry-box-full">
-              <span class="field-lbl" data-i18n="opt_keybinds">Custom Keybinds (4K Lanes)</span>
+              <span class="field-lbl" data-i18n="opt_keybinds">Custom Keybinds (4K + Attack)</span>
               <button type="button" id="btn-open-keybinds" class="calib-open-btn">
                 <span data-i18n="btn_open_keybinds">Configure Keybinds</span>
-                <small id="lobby-keybinds-summary">D · F · J · K</small>
+                <small id="lobby-keybinds-summary">D · F · J · K + SPACE</small>
               </button>
             </div>
           </div>
@@ -443,8 +443,8 @@
             </div>
             <div class="st-row">
               <div class="st-row-info">
-                <strong data-i18n="opt_keybinds">Custom Keybinds (4K Lanes)</strong>
-                <span id="settings-keybinds-summary" class="st-row-desc">D · F · J · K</span>
+                <strong data-i18n="opt_keybinds">Custom Keybinds (4K + Attack)</strong>
+                <span id="settings-keybinds-summary" class="st-row-desc">D · F · J · K + SPACE</span>
               </div>
               <button type="button" id="btn-settings-keybinds" class="ghost-btn" data-i18n="btn_open_keybinds">Configure Keybinds</button>
             </div>
@@ -885,8 +885,24 @@
           </div>
         </div>
 
+        <div class="keybind-slot keybind-slot-fire" data-bind-target="fire">
+          <div class="keybind-fire-head">
+            <span class="keybind-lane-label keybind-fire-label" data-fire-label>ATTACK / CANCEL</span>
+          </div>
+          <div class="keybind-fire-row">
+            <button type="button" class="keybind-keycap keybind-keycap-fire" data-keycap-target="fire">
+              <span class="keybind-key-text" data-key-text="fire">SPACE</span>
+              <span class="keybind-code-text" data-key-code="fire">Space</span>
+            </button>
+            <button type="button" class="keybind-record-btn keybind-record-btn-fire" data-record-target="fire" aria-pressed="false">
+              <span class="rec-dot" aria-hidden="true"></span>
+              <span data-record-text="fire">Record</span>
+            </button>
+          </div>
+        </div>
+
         <div id="keybinds-status" class="keybinds-status" role="status" aria-live="polite">
-          Attack / Cancel Burst: SPACE (Fixed) · Tap your 4 keys to test.
+          Tap your 4 lane keys or Attack key to test.
         </div>
 
         <div class="keybinds-footer">
