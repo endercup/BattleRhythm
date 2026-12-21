@@ -8,6 +8,13 @@ import type { AudioClock } from './audio_clock.ts';
 import type { ProceduralAudioSynth } from './audio_synth.ts';
 import { type Locale, t } from './i18n.ts';
 import {
+  DEFAULT_LANE_KEYBINDS,
+  type LaneKeybinds,
+  formatKeybindsSummary,
+  getLaneForKeyCode,
+  getLaneKeyLabels,
+} from './keybinds.ts';
+import {
   animateModalOpenAfterLayout,
   closeModalAnimated,
 } from './page_transitions.ts';
@@ -25,6 +32,7 @@ export interface ScrollModalState {
   hitsoundOffsetMs: number;
   noteSkin?: NoteSkinId;
   playerSide?: PlayerSide;
+  keybinds?: LaneKeybinds;
 }
 
 export interface ScrollModalCallbacks {
@@ -59,15 +67,6 @@ interface ActivePreviewHold {
 
 const MIN_APPROACH_MS = 250;
 const MAX_APPROACH_MS = 1200;
-
-const KEY_TO_LANE: Record<string, Lane> = {
-  KeyD: 0,
-  KeyF: 1,
-  KeyJ: 2,
-  KeyK: 3,
-};
-
-const KEY_LABELS = ['D', 'F', 'J', 'K'];
 
 // Repeating 16-step (4-beat) 4K musical pattern with chords, holds, and occasional Junk preview
 const PREVIEW_PATTERN: readonly PreviewNotePattern[] = [
@@ -130,6 +129,7 @@ export class ScrollSpeedModal {
   private speedBadgeEl: HTMLElement;
   private togglePlayBtn: HTMLButtonElement;
   private upscrollToggleEl: HTMLInputElement;
+  private subtitleEl: HTMLElement | null;
 
   constructor(
     private readonly rootEl: HTMLElement,
@@ -146,6 +146,7 @@ export class ScrollSpeedModal {
     this.speedBadgeEl = rootEl.querySelector('#scroll-tier-badge') as HTMLElement;
     this.togglePlayBtn = rootEl.querySelector('#btn-scroll-toggle') as HTMLButtonElement;
     this.upscrollToggleEl = rootEl.querySelector('#scroll-upscroll-toggle') as HTMLInputElement;
+    this.subtitleEl = rootEl.querySelector('#scroll-subtitle');
 
     this.bindEvents();
   }
@@ -255,7 +256,9 @@ export class ScrollSpeedModal {
       return;
     }
 
-    const lane = KEY_TO_LANE[e.code];
+    const st = this.callbacks.getState();
+    const keybinds = st.keybinds ?? DEFAULT_LANE_KEYBINDS;
+    const lane = getLaneForKeyCode(keybinds, e.code);
     if (lane !== undefined) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -267,7 +270,6 @@ export class ScrollSpeedModal {
     if (e.code === 'ArrowLeft' || e.code === 'ArrowDown') {
       e.preventDefault();
       e.stopImmediatePropagation();
-      const st = this.callbacks.getState();
       this.callbacks.onChangeScrollApproachMs(
         clamp(st.scrollApproachMs + 10, MIN_APPROACH_MS, MAX_APPROACH_MS),
       );
@@ -275,7 +277,6 @@ export class ScrollSpeedModal {
     } else if (e.code === 'ArrowRight' || e.code === 'ArrowUp') {
       e.preventDefault();
       e.stopImmediatePropagation();
-      const st = this.callbacks.getState();
       this.callbacks.onChangeScrollApproachMs(
         clamp(st.scrollApproachMs - 10, MIN_APPROACH_MS, MAX_APPROACH_MS),
       );
@@ -285,7 +286,8 @@ export class ScrollSpeedModal {
 
   private handleKeyUp = (e: KeyboardEvent): void => {
     if (!this.isOpen) return;
-    const lane = KEY_TO_LANE[e.code];
+    const st = this.callbacks.getState();
+    const lane = getLaneForKeyCode(st.keybinds ?? DEFAULT_LANE_KEYBINDS, e.code);
     if (lane !== undefined) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -434,8 +436,15 @@ export class ScrollSpeedModal {
   syncUI(): void {
     const st = this.callbacks.getState();
     const loc = st.locale;
+    const keybinds = st.keybinds ?? DEFAULT_LANE_KEYBINDS;
     const ms = Math.round(st.scrollApproachMs);
     const osuSpd = approachMsToOsuSpeed(ms);
+
+    if (this.subtitleEl) {
+      this.subtitleEl.textContent = t(loc, 'scroll_subtitle', {
+        keys: formatKeybindsSummary(keybinds, ' / '),
+      });
+    }
 
     this.msValEl.textContent = `${ms} ms`;
     this.speedBigEl.textContent = `${ms} ms`;
@@ -599,6 +608,7 @@ export class ScrollSpeedModal {
       st.upscroll,
       true,
       4,
+      getLaneKeyLabels(st.keybinds ?? DEFAULT_LANE_KEYBINDS),
     );
 
     // Auto-expire overheld preview LNs past endMs + 190ms

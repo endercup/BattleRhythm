@@ -1,4 +1,9 @@
 import type { Lane } from '../core/types.ts';
+import {
+  DEFAULT_LANE_KEYBINDS,
+  type LaneKeybinds,
+  buildKeyToLaneMap,
+} from './keybinds.ts';
 
 export interface InputCallbacks {
   onLaneDown: (lane: Lane, eventTimeStamp: number) => void;
@@ -8,22 +13,26 @@ export interface InputCallbacks {
   onToggleDebug: () => void;
 }
 
-const KEY_TO_LANE: Record<string, Lane> = {
-  KeyD: 0,
-  KeyF: 1,
-  KeyJ: 2,
-  KeyK: 3,
-};
-
 /**
  * Low-latency 4K Mania + Battle Attack Keyboard Input Manager.
- * Default layout: D / F / J / K for lanes 0..3, Space for Attack/Cancel Burst.
+ * Default layout: D / F / J / K for lanes 0..3 (customizable), Space for Attack/Cancel Burst.
  */
 export class InputManager {
   private activeKeys = new Set<string>();
   private enabled = false;
+  private keyToLane: Record<string, Lane>;
 
-  constructor(private readonly callbacks: InputCallbacks) {}
+  constructor(
+    private readonly callbacks: InputCallbacks,
+    initialKeybinds: LaneKeybinds = DEFAULT_LANE_KEYBINDS,
+  ) {
+    this.keyToLane = buildKeyToLaneMap(initialKeybinds);
+  }
+
+  setKeybinds(keybinds: LaneKeybinds): void {
+    this.releaseAll();
+    this.keyToLane = buildKeyToLaneMap(keybinds);
+  }
 
   attach(): void {
     window.addEventListener('keydown', this.handleKeyDown);
@@ -47,7 +56,7 @@ export class InputManager {
   private releaseAll(): void {
     const now = performance.now();
     for (const code of Array.from(this.activeKeys)) {
-      const lane = KEY_TO_LANE[code];
+      const lane = this.keyToLane[code];
       if (lane !== undefined) {
         this.callbacks.onLaneUp(lane, now);
       }
@@ -75,7 +84,7 @@ export class InputManager {
 
     if (e.repeat) return;
 
-    const lane = KEY_TO_LANE[e.code];
+    const lane = this.keyToLane[e.code];
     if (lane !== undefined) {
       e.preventDefault();
       this.activeKeys.add(e.code);
@@ -91,7 +100,7 @@ export class InputManager {
 
   private handleKeyUp = (e: KeyboardEvent): void => {
     if (!this.enabled) return;
-    const lane = KEY_TO_LANE[e.code];
+    const lane = this.keyToLane[e.code];
     if (lane !== undefined) {
       e.preventDefault();
       this.activeKeys.delete(e.code);

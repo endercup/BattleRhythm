@@ -35,6 +35,7 @@ export interface RenderOptions {
   backgroundImage?: HTMLImageElement | null;
   visualTuning?: VisualTuningPrefs;
   interactiveYou?: boolean;
+  keyLabels?: readonly [string, string, string, string];
 }
 
 const C = MASTER_THEME_TOKENS.colors;
@@ -902,6 +903,7 @@ export class BattleRenderer {
       opts.upscroll,
       cfg.isPrimary,
       4,
+      opts.keyLabels,
     );
 
     // Draw Holds first, then Note Heads (Atomic Painters)

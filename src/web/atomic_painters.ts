@@ -290,6 +290,7 @@ export function drawAtomicReceptors(
   upscroll: boolean,
   showKeycaps: boolean,
   laneCount = 4,
+  keyLabels: readonly string[] = KEY_LABELS,
 ): void {
   ctx.save();
   const w = laneW * laneCount;
@@ -337,12 +338,14 @@ export function drawAtomicReceptors(
     ctx.lineWidth = held ? 2 : 1.4;
     ctx.stroke();
 
-    if (!isMini && showKeycaps && l < KEY_LABELS.length) {
+    if (!isMini && showKeycaps && l < keyLabels.length) {
+      const label = keyLabels[l];
       const ky = upscroll ? judgeY - nh / 2 - 14 : judgeY + nh / 2 + 18;
-      ctx.font = `800 11px ${MASTER_THEME_TOKENS.fontMono}`;
+      const fontSize = label.length >= 3 ? 9 : 11;
+      ctx.font = `800 ${fontSize}px ${MASTER_THEME_TOKENS.fontMono}`;
       ctx.textAlign = 'center';
       ctx.fillStyle = held ? C.volt : C.muted;
-      ctx.fillText(KEY_LABELS[l], cx, ky);
+      ctx.fillText(label, cx, ky);
     }
   }
   ctx.restore();

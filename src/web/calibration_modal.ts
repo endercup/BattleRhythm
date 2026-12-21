@@ -11,6 +11,12 @@ import type { AudioClock } from './audio_clock.ts';
 import type { ProceduralAudioSynth } from './audio_synth.ts';
 import { type Locale, t } from './i18n.ts';
 import {
+  DEFAULT_LANE_KEYBINDS,
+  type LaneKeybinds,
+  formatKeybindsSummary,
+  getLaneForKeyCode,
+} from './keybinds.ts';
+import {
   animateModalOpenAfterLayout,
   closeModalAnimated,
 } from './page_transitions.ts';
@@ -29,6 +35,7 @@ export interface CalibrationState {
   upscroll: boolean;
   noteSkin?: NoteSkinId;
   playerSide?: PlayerSide;
+  keybinds?: LaneKeybinds;
 }
 
 export interface CalibrationCallbacks {
@@ -113,6 +120,7 @@ export class CalibrationModal {
   private sampleCountEl: HTMLElement;
   private togglePlayBtn: HTMLButtonElement;
   private applyAvgBtn: HTMLButtonElement;
+  private subtitleEl: HTMLElement | null;
 
   constructor(
     private readonly rootEl: HTMLElement,
@@ -134,6 +142,7 @@ export class CalibrationModal {
     this.sampleCountEl = rootEl.querySelector('#calib-sample-count') as HTMLElement;
     this.togglePlayBtn = rootEl.querySelector('#btn-calib-toggle') as HTMLButtonElement;
     this.applyAvgBtn = rootEl.querySelector('#btn-calib-apply') as HTMLButtonElement;
+    this.subtitleEl = rootEl.querySelector('#calib-subtitle');
 
     this.bindEvents();
   }
@@ -230,13 +239,9 @@ export class CalibrationModal {
       return;
     }
 
-    if (
-      e.code === 'KeyD' ||
-      e.code === 'KeyF' ||
-      e.code === 'KeyJ' ||
-      e.code === 'KeyK' ||
-      e.code === 'Space'
-    ) {
+    const st = this.callbacks.getState();
+    const keybinds = st.keybinds ?? DEFAULT_LANE_KEYBINDS;
+    if (getLaneForKeyCode(keybinds, e.code) !== undefined || e.code === 'Space') {
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.repeat) return;
@@ -250,13 +255,9 @@ export class CalibrationModal {
 
   private handleKeyUp = (e: KeyboardEvent): void => {
     if (!this.isOpen) return;
-    if (
-      e.code === 'KeyD' ||
-      e.code === 'KeyF' ||
-      e.code === 'KeyJ' ||
-      e.code === 'KeyK' ||
-      e.code === 'Space'
-    ) {
+    const st = this.callbacks.getState();
+    const keybinds = st.keybinds ?? DEFAULT_LANE_KEYBINDS;
+    if (getLaneForKeyCode(keybinds, e.code) !== undefined || e.code === 'Space') {
       e.preventDefault();
       e.stopImmediatePropagation();
       this.heldLane = false;
@@ -433,6 +434,13 @@ export class CalibrationModal {
   syncUI(): void {
     const st = this.callbacks.getState();
     const loc = st.locale;
+    const keybinds = st.keybinds ?? DEFAULT_LANE_KEYBINDS;
+
+    if (this.subtitleEl) {
+      this.subtitleEl.textContent = t(loc, 'calib_subtitle', {
+        keys: formatKeybindsSummary(keybinds, ' / '),
+      });
+    }
 
     this.inputValEl.textContent = formatSignedMs(st.inputOffsetMs, 0);
     this.hitsoundValEl.textContent = `${Math.round(st.hitsoundOffsetMs)} ms`;

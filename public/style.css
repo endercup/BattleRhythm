@@ -1004,6 +1004,10 @@ select {
   flex-direction: column;
 }
 
+.calib-entry-box-full {
+  grid-column: 1 / -1;
+}
+
 .calib-open-btn {
   display: flex;
   flex-direction: column;
@@ -1579,6 +1583,275 @@ select {
 }
 
 /* ============================================================================
+   NATIVE TOP-LAYER CUSTOM 4K KEYBINDS DIALOG
+   ============================================================================ */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.keybinds-dialog {
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--br-text);
+  width: min(680px, calc(100vw - 32px));
+  max-width: 680px;
+  max-height: 92vh;
+  overflow: visible;
+}
+
+.keybinds-dialog::backdrop {
+  background: rgba(5, 8, 14, 0.80);
+  backdrop-filter: blur(8px);
+}
+
+.keybinds-card {
+  max-width: none;
+  width: 100%;
+  text-align: left;
+  gap: 16px;
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.keybinds-title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+}
+
+.keybinds-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.keybind-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px;
+  background: var(--br-well);
+  box-shadow: inset 0 0 0 1.5px rgba(148, 163, 184, 0.24);
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--br-btn-cut)) 0,
+    100% var(--br-btn-cut),
+    100% 100%,
+    var(--br-btn-cut) 100%,
+    0 calc(100% - var(--br-btn-cut))
+  );
+  transition: box-shadow 140ms ease-out, background-color 140ms ease-out, transform 100ms ease-out;
+}
+
+.keybind-slot-outer {
+  box-shadow: inset 0 0 0 1.5px rgba(226, 232, 240, 0.34);
+}
+
+.keybind-slot-inner {
+  box-shadow: inset 0 0 0 1.5px rgba(56, 189, 248, 0.42);
+}
+
+.keybind-slot.is-pressed {
+  background: rgba(56, 189, 248, 0.16);
+  box-shadow: inset 0 0 0 2px var(--br-blue);
+  transform: translateY(2px);
+}
+
+.keybind-slot.is-recording {
+  background: rgba(212, 255, 51, 0.09);
+  box-shadow: inset 0 0 0 2px var(--br-volt);
+  animation: keybind-rec-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes keybind-rec-pulse {
+  0%, 100% {
+    box-shadow: inset 0 0 0 2px rgba(212, 255, 51, 0.95);
+  }
+  50% {
+    box-shadow: inset 0 0 0 2px rgba(212, 255, 51, 0.35);
+  }
+}
+
+.keybind-lane-label {
+  text-align: center;
+  font-family: var(--br-font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--br-muted);
+}
+
+.keybind-slot-inner .keybind-lane-label {
+  color: var(--br-blue);
+}
+
+.keybind-slot.is-recording .keybind-lane-label {
+  color: var(--br-volt);
+}
+
+.keybind-keycap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 82px;
+  padding: 10px 6px;
+  border: 0;
+  background: #0b111c;
+  box-shadow: inset 0 -3px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 1px rgba(148, 163, 184, 0.22);
+  color: var(--br-text);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, transform 100ms ease-out;
+}
+
+.keybind-keycap:hover {
+  background: #141e30;
+}
+
+.keybind-slot.is-pressed .keybind-keycap {
+  background: rgba(56, 189, 248, 0.22);
+  box-shadow: inset 0 0 0 1.5px var(--br-volt);
+}
+
+.keybind-slot.is-recording .keybind-keycap {
+  background: rgba(212, 255, 51, 0.14);
+  box-shadow: inset 0 0 0 1.5px var(--br-volt);
+}
+
+.keybind-key-text {
+  font-family: var(--br-font-mono);
+  font-size: 1.7rem;
+  font-weight: 900;
+  line-height: 1.1;
+  color: #f8fafc;
+}
+
+.keybind-key-text.is-prompt {
+  font-size: 0.9rem;
+  letter-spacing: 0.08em;
+  color: var(--br-volt);
+}
+
+.keybind-code-text {
+  font-family: var(--br-font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--br-muted);
+  letter-spacing: 0.04em;
+}
+
+.keybind-record-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  background: #1b2434;
+  color: var(--br-text);
+  font-family: var(--br-font-ui);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.keybind-record-btn:hover {
+  background: #253147;
+}
+
+.keybind-record-btn.is-recording {
+  background: var(--br-volt);
+  color: var(--br-volt-ink);
+}
+
+.rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--br-red);
+  flex-shrink: 0;
+}
+
+.keybind-record-btn.is-recording .rec-dot {
+  background: #0b111c;
+  animation: rec-dot-blink 0.8s ease-in-out infinite;
+}
+
+@keyframes rec-dot-blink {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.keybinds-status {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  padding: 9px 14px;
+  background: var(--br-well);
+  border-left: 3px solid rgba(148, 163, 184, 0.45);
+  color: var(--br-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.keybinds-status.is-listening {
+  border-left-color: var(--br-volt);
+  color: var(--br-volt);
+  background: rgba(212, 255, 51, 0.08);
+}
+
+.keybinds-status.is-ok {
+  border-left-color: var(--br-blue);
+  color: #e0f2fe;
+  background: rgba(56, 189, 248, 0.10);
+}
+
+.keybinds-status.is-error {
+  border-left-color: var(--br-red);
+  color: #fecdd3;
+  background: rgba(255, 51, 85, 0.12);
+}
+
+.keybinds-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.keybinds-presets,
+.keybinds-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .keybinds-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ============================================================================
    RESPONSIVE & REDUCED MOTION
    ============================================================================ */
 @media (max-width: 860px) {
@@ -1616,8 +1889,11 @@ select {
   .primary-btn,
   .ghost-btn,
   .side-btn,
-  .faction-dom-wash {
+  .faction-dom-wash,
+  .keybind-slot,
+  .keybind-record-btn.is-recording .rec-dot {
     transition: none !important;
+    animation: none !important;
   }
 
   .page-tx-blade,

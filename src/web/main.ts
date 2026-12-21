@@ -39,6 +39,13 @@ import {
 } from './i18n.ts';
 import { InputManager } from './input_manager.ts';
 import {
+  type LaneKeybinds,
+  formatKeybindsSummary,
+  getLaneKeyLabels,
+  sanitizeLaneKeybinds,
+} from './keybinds.ts';
+import { KeybindsModal } from './keybinds_modal.ts';
+import {
   deleteStoredOszPack,
   listStoredOszPacks,
   saveStoredOszPack,
@@ -91,6 +98,7 @@ interface AppSettings {
   muted: boolean;
   devMode: boolean;
   visual: VisualTuningPrefs;
+  keybinds: LaneKeybinds;
 }
 
 const PREFS_KEY = 'battlerhythm_prefs_v1';
@@ -148,6 +156,7 @@ function savePrefs(s: AppSettings): void {
         fireMode: s.fireMode,
         devMode: s.devMode,
         visual: s.visual,
+        keybinds: s.keybinds,
       }),
     );
   } catch {
@@ -175,6 +184,7 @@ const settings: AppSettings = {
   muted: false,
   devMode: savedPrefs.devMode ?? true,
   visual: sanitizeVisualTuning(savedPrefs.visual),
+  keybinds: sanitizeLaneKeybinds(savedPrefs.keybinds),
 };
 
 let currentScreen: ScreenId = 'title';
@@ -187,6 +197,7 @@ let renderer: BattleRenderer | null = null;
 let debugPanel: DebugPanel | null = null;
 let calibrationModal: CalibrationModal | null = null;
 let scrollModal: ScrollSpeedModal | null = null;
+let keybindsModal: KeybindsModal | null = null;
 let inputManager: InputManager | null = null;
 
 let activeEngine: MatchEngine | null = null;
@@ -437,8 +448,10 @@ function setLocale(locale: Locale): void {
   syncToolbarLabels();
   syncScrollSummary();
   syncCalibrationSummary();
+  syncKeybindsSummary();
   calibrationModal?.syncUI();
   scrollModal?.syncUI();
+  keybindsModal?.syncUI();
   activeMatchBanner = computeMatchBannerText();
   debugPanel?.setLocale(locale);
   if (lastMatchResult && currentScreen === 'results') {
@@ -795,6 +808,7 @@ function bindTreeAndControls(): void {
   devModeChk.checked = settings.devMode;
   syncScrollSummary();
   syncCalibrationSummary();
+  syncKeybindsSummary();
   syncVisualControls();
 
   botDiffSel.addEventListener('change', () => {
@@ -872,6 +886,8 @@ function bindTreeAndControls(): void {
   document.getElementById('btn-settings-scroll')?.addEventListener('click', () => scrollModal?.open());
   document.getElementById('btn-open-calibration')?.addEventListener('click', () => calibrationModal?.open());
   document.getElementById('btn-settings-calib')?.addEventListener('click', () => calibrationModal?.open());
+  document.getElementById('btn-open-keybinds')?.addEventListener('click', () => keybindsModal?.open());
+  document.getElementById('btn-settings-keybinds')?.addEventListener('click', () => keybindsModal?.open());
 
   document.getElementById('btn-start-match')?.addEventListener('click', () => {
     startNewMatch();
@@ -884,7 +900,8 @@ function bindTreeAndControls(): void {
 
     const calibOpen = !document.getElementById('calibration-modal')?.classList.contains('hidden');
     const scrollOpen = !document.getElementById('scroll-modal')?.classList.contains('hidden');
-    if (calibOpen || scrollOpen) return;
+    const keybindsOpen = Boolean(keybindsModal?.isModalOpen());
+    if (calibOpen || scrollOpen || keybindsOpen) return;
 
     if (currentScreen === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
       e.preventDefault();
@@ -1170,6 +1187,18 @@ function syncCalibrationSummary(): void {
   }
 }
 
+function syncKeybindsSummary(): void {
+  const summary = formatKeybindsSummary(settings.keybinds);
+  for (const id of ['lobby-keybinds-summary', 'settings-keybinds-summary']) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = summary;
+  }
+  const titleHint = document.getElementById('title-keybind-hint');
+  if (titleHint) {
+    titleHint.textContent = `${summary} + SPACE`;
+  }
+}
+
 function toggleHitsound(forced?: boolean): void {
   settings.hitsoundEnabled = forced ?? !settings.hitsoundEnabled;
   savePrefs(settings);
@@ -1250,6 +1279,7 @@ function gameLoop(): void {
       backgroundImage: activeBackgroundImage,
       visualTuning: settings.visual,
       interactiveYou: !settings.watchMode && !replayPlaybackEvents,
+      keyLabels: getLaneKeyLabels(settings.keybinds),
     });
     debugPanel?.update(snapshot, activeConfig);
 
@@ -1377,6 +1407,7 @@ function init(): void {
       upscroll: settings.upscroll,
       noteSkin: settings.visual.noteSkin,
       playerSide: settings.visual.playerSide,
+      keybinds: settings.keybinds,
     }),
     onChangeInputOffset: (nextMs) => {
       settings.inputOffsetMs = nextMs;
@@ -1405,6 +1436,7 @@ function init(): void {
       hitsoundOffsetMs: settings.hitsoundOffsetMs,
       noteSkin: settings.visual.noteSkin,
       playerSide: settings.visual.playerSide,
+      keybinds: settings.keybinds,
     }),
     onChangeScrollApproachMs: (nextMs) => {
       settings.scrollApproachMs = nextMs;
@@ -1418,6 +1450,23 @@ function init(): void {
       const upscrollChk = document.getElementById('opt-upscroll') as HTMLInputElement | null;
       if (upscrollChk) upscrollChk.checked = upscroll;
       savePrefs(settings);
+    },
+  });
+
+  const keybindsEl = document.getElementById('keybinds-modal') as HTMLDialogElement;
+  keybindsModal = new KeybindsModal(keybindsEl, {
+    getState: () => ({
+      locale: settings.locale,
+      keybinds: settings.keybinds,
+      playerSide: settings.visual.playerSide,
+    }),
+    onChangeKeybinds: (nextKeybinds) => {
+      settings.keybinds = nextKeybinds;
+      inputManager?.setKeybinds(nextKeybinds);
+      savePrefs(settings);
+      syncKeybindsSummary();
+      scrollModal?.syncUI();
+      calibrationModal?.syncUI();
     },
   });
 
@@ -1445,7 +1494,7 @@ function init(): void {
     onToggleDebug: () => {
       if (settings.devMode) debugPanel?.toggle();
     },
-  });
+  }, settings.keybinds);
   inputManager.attach();
 
   // Match toolbar buttons
@@ -1471,6 +1520,7 @@ function init(): void {
   document.getElementById('btn-resume')?.addEventListener('click', () => togglePause());
   document.getElementById('btn-pause-scroll')?.addEventListener('click', () => scrollModal?.open());
   document.getElementById('btn-pause-calibration')?.addEventListener('click', () => calibrationModal?.open());
+  document.getElementById('btn-pause-keybinds')?.addEventListener('click', () => keybindsModal?.open());
   document.getElementById('btn-restart')?.addEventListener('click', () => {
     if (activeSong) {
       activeMatchBannerMode = { type: 'locked', songId: activeSong.id };
