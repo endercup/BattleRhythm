@@ -61,7 +61,7 @@
 
         <footer class="title-foot">
           <span class="mono-meta">F1 AEGIS PRISM × N1 CRYSTAL × V3 CLASH</span>
-          <span class="mono-meta">D · F · J · K + SPACE</span>
+          <span id="title-keybind-hint" class="mono-meta">D · F · J · K + SPACE</span>
         </footer>
       </div>
     </section>
@@ -354,6 +354,14 @@
                 <small id="lobby-offset-summary">Input: 0ms • Hit: 0ms</small>
               </button>
             </div>
+
+            <div class="calib-entry-box calib-entry-box-full">
+              <span class="field-lbl" data-i18n="opt_keybinds">Custom Keybinds (4K Lanes)</span>
+              <button type="button" id="btn-open-keybinds" class="calib-open-btn">
+                <span data-i18n="btn_open_keybinds">Configure Keybinds</span>
+                <small id="lobby-keybinds-summary">D · F · J · K</small>
+              </button>
+            </div>
           </div>
 
           <div class="toggles-row">
@@ -433,15 +441,12 @@
                 <option value="junk_bonus" data-i18n="score_junk_bonus">B: Junk Bonus (Experimental)</option>
               </select>
             </div>
-            <div class="st-row is-locked">
+            <div class="st-row">
               <div class="st-row-info">
-                <div class="st-row-title-line">
-                  <strong data-i18n="st_locked_keybinds">Custom Keybinds (DFJK / ASKL / ZX./)</strong>
-                  <span class="locked-pill" data-i18n="badge_locked_phase1">Coming Soon · Phase 1</span>
-                </div>
-                <span class="st-row-desc" data-i18n="st_locked_keybinds_desc">Rebind 4K lanes, fire key, and quick-restart shortcuts.</span>
+                <strong data-i18n="opt_keybinds">Custom Keybinds (4K Lanes)</strong>
+                <span id="settings-keybinds-summary" class="st-row-desc">D · F · J · K</span>
               </div>
-              <button type="button" disabled aria-disabled="true" tabindex="-1" class="ghost-btn is-locked">D F J K</button>
+              <button type="button" id="btn-settings-keybinds" class="ghost-btn" data-i18n="btn_open_keybinds">Configure Keybinds</button>
             </div>
           </div>
 
@@ -649,6 +654,7 @@
             <button id="btn-resume" class="primary-btn" type="button" data-i18n="btn_resume">Resume</button>
             <button id="btn-pause-scroll" class="ghost-btn" type="button" data-i18n="btn_pause_scroll">Scroll Speed</button>
             <button id="btn-pause-calibration" class="ghost-btn" type="button" data-i18n="btn_pause_calibration">Delay Calibration (Offset)</button>
+            <button id="btn-pause-keybinds" class="ghost-btn" type="button" data-i18n="btn_pause_keybinds">Custom Keybinds</button>
             <button id="btn-restart" class="ghost-btn" type="button" data-i18n="btn_restart">Restart Match</button>
             <button id="btn-abort" class="ghost-btn" type="button" data-i18n="btn_abort">Return to Lobby</button>
           </div>
@@ -678,7 +684,7 @@
         <div class="calib-header">
           <div>
             <h2 data-i18n="calib_title">Delay Calibration</h2>
-            <p class="calib-subtitle" data-i18n="calib_subtitle">Tap D / F / J / K / Space or click the lane on the 120 BPM beat to measure live latency.</p>
+            <p id="calib-subtitle" class="calib-subtitle">Tap D / F / J / K / Space or click the lane on the 120 BPM beat to measure live latency.</p>
           </div>
           <button type="button" id="btn-calib-close" class="calib-close-btn" aria-label="Close">×</button>
         </div>
@@ -752,7 +758,7 @@
         <div class="calib-header">
           <div>
             <h2 data-i18n="scroll_title">Scroll Speed Adjustment</h2>
-            <p class="calib-subtitle" data-i18n="scroll_subtitle">Tune note approach time (ms) and preview real-time 4K falling notes with D / F / J / K.</p>
+            <p id="scroll-subtitle" class="calib-subtitle">Tune note approach time (ms) and preview real-time 4K falling notes with D / F / J / K.</p>
           </div>
           <button type="button" id="btn-scroll-close" class="calib-close-btn" aria-label="Close">×</button>
         </div>
@@ -817,6 +823,86 @@
         </div>
       </div>
     </div>
+
+    <!-- NATIVE TOP-LAYER CUSTOM 4K KEYBINDS MODAL -->
+    <dialog id="keybinds-modal" class="keybinds-dialog" aria-labelledby="keybinds-title" closedby="any">
+      <div class="modal-card keybinds-card f1-panel f1-volt f1-reticle">
+        <div class="calib-header">
+          <div>
+            <h1 id="keybinds-title" class="keybinds-title" data-i18n="keybinds_title">Custom 4K Keybinds</h1>
+            <p class="calib-subtitle" data-i18n="keybinds_subtitle">Click Record on any lane, then press a key to bind. Press Esc to cancel recording.</p>
+          </div>
+          <button type="button" id="btn-keybinds-close" class="calib-close-btn" aria-label="Close">×</button>
+        </div>
+
+        <div class="keybinds-grid" role="group" aria-label="4K Lane Keybinds">
+          <div class="keybind-slot keybind-slot-outer" data-lane="0">
+            <span class="keybind-lane-label" data-lane-label="0">LANE 1</span>
+            <button type="button" class="keybind-keycap" data-keycap-lane="0">
+              <span class="keybind-key-text" data-key-text="0">D</span>
+              <span class="keybind-code-text" data-key-code="0">KeyD</span>
+            </button>
+            <button type="button" class="keybind-record-btn" data-record-lane="0" aria-pressed="false">
+              <span class="rec-dot" aria-hidden="true"></span>
+              <span data-record-text="0">Record</span>
+            </button>
+          </div>
+
+          <div class="keybind-slot keybind-slot-inner" data-lane="1">
+            <span class="keybind-lane-label" data-lane-label="1">LANE 2</span>
+            <button type="button" class="keybind-keycap" data-keycap-lane="1">
+              <span class="keybind-key-text" data-key-text="1">F</span>
+              <span class="keybind-code-text" data-key-code="1">KeyF</span>
+            </button>
+            <button type="button" class="keybind-record-btn" data-record-lane="1" aria-pressed="false">
+              <span class="rec-dot" aria-hidden="true"></span>
+              <span data-record-text="1">Record</span>
+            </button>
+          </div>
+
+          <div class="keybind-slot keybind-slot-inner" data-lane="2">
+            <span class="keybind-lane-label" data-lane-label="2">LANE 3</span>
+            <button type="button" class="keybind-keycap" data-keycap-lane="2">
+              <span class="keybind-key-text" data-key-text="2">J</span>
+              <span class="keybind-code-text" data-key-code="2">KeyJ</span>
+            </button>
+            <button type="button" class="keybind-record-btn" data-record-lane="2" aria-pressed="false">
+              <span class="rec-dot" aria-hidden="true"></span>
+              <span data-record-text="2">Record</span>
+            </button>
+          </div>
+
+          <div class="keybind-slot keybind-slot-outer" data-lane="3">
+            <span class="keybind-lane-label" data-lane-label="3">LANE 4</span>
+            <button type="button" class="keybind-keycap" data-keycap-lane="3">
+              <span class="keybind-key-text" data-key-text="3">K</span>
+              <span class="keybind-code-text" data-key-code="3">KeyK</span>
+            </button>
+            <button type="button" class="keybind-record-btn" data-record-lane="3" aria-pressed="false">
+              <span class="rec-dot" aria-hidden="true"></span>
+              <span data-record-text="3">Record</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="keybinds-status" class="keybinds-status" role="status" aria-live="polite">
+          Attack / Cancel Burst: SPACE (Fixed) · Tap your 4 keys to test.
+        </div>
+
+        <div class="keybinds-footer">
+          <div class="keybinds-presets">
+            <span class="mono-meta" data-i18n="keybinds_presets_label">Presets</span>
+            <button type="button" class="scroll-chip-btn" data-keybind-preset="dfjk">DFJK</button>
+            <button type="button" class="scroll-chip-btn" data-keybind-preset="askl">ASKL</button>
+            <button type="button" class="scroll-chip-btn" data-keybind-preset="zxdot">ZX./</button>
+          </div>
+          <div class="keybinds-footer-actions">
+            <button type="button" id="btn-keybinds-reset" class="ghost-btn" data-i18n="keybinds_btn_reset">Reset Defaults</button>
+            <button type="button" id="btn-keybinds-done" class="primary-btn" data-i18n="calib_btn_done">Done</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
   </div>
   <script type="module" src="app.js"></script>
 </body>
