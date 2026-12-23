@@ -37,6 +37,10 @@ export class ScoreEngine {
 
   private absErrorSum = 0;
   private absErrorCount = 0;
+  private signedErrorCount = 0;
+  private signedErrorMean = 0;
+  private signedErrorM2 = 0;
+  private readonly hitErrorsMs: number[] = [];
 
   constructor(
     originalNoteCount: number,
@@ -57,6 +61,14 @@ export class ScoreEngine {
     if (hitErrorMs !== null && tier !== 'miss') {
       this.absErrorSum += Math.abs(hitErrorMs);
       this.absErrorCount++;
+      if (source === 'original') {
+        this.hitErrorsMs.push(hitErrorMs);
+        this.signedErrorCount++;
+        const delta = hitErrorMs - this.signedErrorMean;
+        this.signedErrorMean += delta / this.signedErrorCount;
+        const delta2 = hitErrorMs - this.signedErrorMean;
+        this.signedErrorM2 += delta * delta2;
+      }
     }
 
     if (source === 'original') {
@@ -111,6 +123,10 @@ export class ScoreEngine {
     // Hold tail misses are recorded explicitly via recordTailJudgement
   }
 
+  getHitErrorsMs(): number[] {
+    return this.hitErrorsMs.slice();
+  }
+
   getBreakdown(): ScoreBreakdown {
     const sc = this.config.scoring;
     const denom = Math.max(1, this.originalJudged > 0 ? this.originalJudged : 1);
@@ -149,6 +165,11 @@ export class ScoreEngine {
     }
 
     const meanAbsErrorMs = this.absErrorCount === 0 ? 0 : this.absErrorSum / this.absErrorCount;
+    const meanSignedErrorMs = this.signedErrorCount === 0 ? 0 : this.signedErrorMean;
+    const stdDevErrorMs = this.signedErrorCount === 0
+      ? 0
+      : Math.sqrt(this.signedErrorM2 / this.signedErrorCount);
+    const unstableRate = stdDevErrorMs * 10;
 
     return {
       originalTotal: this.originalTotal,
@@ -173,6 +194,9 @@ export class ScoreEngine {
       junkBonusPct,
       matchScore,
       meanAbsErrorMs,
+      meanSignedErrorMs,
+      stdDevErrorMs,
+      unstableRate,
     };
   }
 

@@ -231,20 +231,17 @@
       </header>
 
       <div class="l3-blade-wrap l3-blade-wrap-2">
-        <button type="button" disabled aria-disabled="true" tabindex="-1" class="l3-blade is-locked">
+        <button type="button" id="btn-nav-practice" class="l3-blade l3-blade-blue" data-nav="practice">
           <div class="l3-blade-content">
             <div class="blade-top-row">
-              <span class="mono-tag">1.2.1 // SOLO</span>
-              <span class="locked-pill">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-                <span data-i18n="badge_locked_phase1">Coming Soon · Phase 1</span>
-              </span>
+              <span class="mono-tag text-blue">1.2.1 // SOLO STUDIO</span>
+              <span class="badge-chip badge-blue" data-i18n="badge_playable">PLAYABLE NOW</span>
             </div>
-            <h3 class="blade-title" data-i18n="sp_practice_title">Practice / Solo</h3>
-            <p class="blade-desc" data-i18n="sp_practice_desc">Pure chart practice without Junk interference, centered 4K lane, and speed rates.</p>
+            <h3 class="blade-title blade-title-lg" data-i18n="sp_practice_title">Practice / Solo</h3>
+            <p class="blade-desc" data-i18n="sp_practice_desc">Pure chart practice without Junk interference, centered 4K lane, 0.75x–1.25x speed rates, personal bests, and hit-error histogram.</p>
           </div>
           <div class="l3-blade-content blade-foot">
-            <span class="mono-meta" data-i18n="badge_coming_soon">Coming Soon</span>
+            <span class="blade-cta text-blue" data-i18n="sp_practice_cta">OPEN PRACTICE STUDIO</span>
           </div>
         </button>
 
@@ -261,6 +258,119 @@
             <span class="blade-cta" data-i18n="sp_sim_cta">OPEN SONG SELECT</span>
           </div>
         </button>
+      </div>
+    </section>
+
+    <!-- [1.2.1] PRACTICE / SOLO STUDIO (#/singleplayer/practice) -->
+    <section id="practice-screen" class="screen tree-screen hidden">
+      <header class="tree-header">
+        <div class="tree-header-left">
+          <button type="button" class="ghost-btn nav-back-btn" data-nav="singleplayer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+            <span data-i18n="nav_back">Back</span>
+          </button>
+          <h2 data-i18n="practice_heading">Practice / Solo</h2>
+        </div>
+        <div class="tree-header-right">
+          <button type="button" class="ghost-btn" data-nav="settings" data-i18n="btn_more_settings">Visual & System Settings</button>
+          <div class="lang-switcher" role="group" aria-label="Language">
+            <button type="button" class="lang-btn" data-lang="en">EN</button>
+            <button type="button" class="lang-btn" data-lang="zh-TW">繁中</button>
+            <button type="button" class="lang-btn" data-lang="zh-CN">简中</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="lobby-grid practice-grid">
+        <div class="f1-panel f1-volt f1-reticle">
+          <h3 class="panel-heading" data-i18n="lobby_song_heading">1. Select Your Song</h3>
+          <div id="practice-osz-dropzone" class="osz-dropzone" tabindex="0" role="button">
+            <input type="file" id="practice-osz-file-input" accept=".osz,.zip" multiple hidden />
+            <div class="osz-drop-main">
+              <strong data-i18n="osz_drop_title">Import osu! 4K Mania Beatmap (.osz)</strong>
+              <span data-i18n="osz_drop_hint">Drag & drop .osz files here, or click to browse</span>
+            </div>
+            <button type="button" id="practice-osz-browse-btn" class="ghost-btn osz-browse-btn" data-i18n="osz_browse_btn">Choose .osz File</button>
+          </div>
+          <div id="practice-osz-status" class="osz-status hidden" role="status" aria-live="polite"></div>
+          <div id="practice-song-list" class="song-list"></div>
+        </div>
+
+        <div id="practice-config-panel" class="f1-panel f1-blue f1-reticle">
+          <h3 class="panel-heading" data-i18n="practice_settings_heading">2. Practice Studio & Speed Rate</h3>
+
+          <div id="practice-pb-card" class="practice-pb-card"></div>
+
+          <fieldset class="practice-rate-fieldset">
+            <legend class="field-lbl" data-i18n="practice_rate_legend">Playback Speed Rate (0.75× – 1.25×)</legend>
+            <div class="practice-rate-head">
+              <div class="practice-rate-stepper">
+                <button type="button" id="btn-rate-dec" class="step-btn" aria-label="Decrease speed rate by 0.05">-0.05×</button>
+                <div id="practice-rate-val" class="step-value">1.00×</div>
+                <button type="button" id="btn-rate-inc" class="step-btn" aria-label="Increase speed rate by 0.05">+0.05×</button>
+              </div>
+              <span id="practice-rate-meta" class="mono-readout practice-rate-meta">1.00× · 128 BPM · 01:36</span>
+            </div>
+            <div class="practice-rate-chips" role="group" aria-label="Speed Rate Presets">
+              <button type="button" class="scroll-chip-btn" data-practice-rate="0.75" aria-pressed="false">0.75×</button>
+              <button type="button" class="scroll-chip-btn" data-practice-rate="0.85" aria-pressed="false">0.85×</button>
+              <button type="button" class="scroll-chip-btn" data-practice-rate="0.9" aria-pressed="false">0.90×</button>
+              <button type="button" class="scroll-chip-btn active" data-practice-rate="1" aria-pressed="true">1.00×</button>
+              <button type="button" class="scroll-chip-btn" data-practice-rate="1.1" aria-pressed="false">1.10×</button>
+              <button type="button" class="scroll-chip-btn" data-practice-rate="1.2" aria-pressed="false">1.20×</button>
+              <button type="button" class="scroll-chip-btn" data-practice-rate="1.25" aria-pressed="false">1.25×</button>
+            </div>
+          </fieldset>
+
+          <div class="form-grid">
+            <div class="calib-entry-box">
+              <span class="field-lbl" data-i18n="opt_scroll_panel">Scroll Speed (Approach)</span>
+              <button type="button" id="btn-practice-scroll" class="calib-open-btn">
+                <span data-i18n="btn_open_scroll">Open Scroll Speed Tuning</span>
+                <small id="practice-scroll-summary">650ms • osu! ~21.1</small>
+              </button>
+            </div>
+
+            <div class="calib-entry-box">
+              <span class="field-lbl" data-i18n="opt_calibration">Timing & Hitsound Calibration</span>
+              <button type="button" id="btn-practice-calibration" class="calib-open-btn">
+                <span data-i18n="btn_open_calibration">Open Offset Calibration</span>
+                <small id="practice-offset-summary">Input: 0ms • Hit: 0ms</small>
+              </button>
+            </div>
+
+            <div class="calib-entry-box">
+              <span class="field-lbl" data-i18n="opt_keybinds">Custom Keybinds (4K + Attack)</span>
+              <button type="button" id="btn-practice-keybinds" class="calib-open-btn">
+                <span data-i18n="btn_open_keybinds">Configure Keybinds</span>
+                <small id="practice-keybinds-summary">D · F · J · K + SPACE</small>
+              </button>
+            </div>
+
+            <div class="calib-entry-box">
+              <span class="field-lbl" data-i18n="vol_mixer_title">Channel Volume Mixer</span>
+              <button type="button" id="btn-practice-volume" class="calib-open-btn">
+                <span data-i18n="btn_open_volume">Fine-Tune Channels</span>
+                <small id="practice-volume-summary">Master 80% · Music 85%</small>
+              </button>
+            </div>
+          </div>
+
+          <div class="toggles-row">
+            <label class="checkbox-row well-row">
+              <input type="checkbox" id="opt-practice-watch" />
+              <span data-i18n="practice_opt_watch">Auto-Play Chart Preview (Watch AI · does not save PB)</span>
+            </label>
+          </div>
+
+          <p class="practice-hint" data-i18n="practice_quick_restart_hint">
+            Press ~ (Backquote) anytime during Solo Practice for instant Quick Restart.
+          </p>
+
+          <button id="btn-start-practice" class="primary-btn launch-btn" type="button" data-i18n="btn_start_practice">
+            START PRACTICE
+          </button>
+        </div>
       </div>
     </section>
 
@@ -653,6 +763,7 @@
     <section id="match-screen" class="screen hidden">
       <div class="match-toolbar">
         <button id="btn-pause" type="button" data-i18n="btn_pause">Pause (Esc)</button>
+        <button id="btn-quick-restart" type="button" class="hidden" data-i18n="btn_quick_restart">Restart (~)</button>
         <button id="btn-debug" type="button" data-i18n="btn_debug">Debug (F2)</button>
         <button id="btn-hitsound" type="button">Hitsound: ON</button>
         <button id="btn-hitfx" type="button">FX: Enhanced</button>

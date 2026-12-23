@@ -9,6 +9,7 @@ import { JunkGenerator } from './junk_generator.ts';
 import { computeOsuManiaTimingWindows, DEFAULT_OSU_OD } from './osu_judgement.ts';
 import { hashSeed } from './prng.ts';
 import { ScoreEngine } from './score_engine.ts';
+import { clampPlaybackRate } from './solo_grade.ts';
 import type {
   AttackPacket,
   BalanceConfig,
@@ -16,6 +17,7 @@ import type {
   CombatEffect,
   JudgementPopup,
   Lane,
+  MatchMode,
   MatchResult,
   MatchSnapshot,
   MatchTelemetry,
@@ -36,6 +38,8 @@ export interface PlayerSetup {
 export interface MatchEngineOptions {
   song: SongDefinition;
   matchSeed: number;
+  mode?: MatchMode;
+  playbackRate?: number;
   p1: PlayerSetup;
   p2: PlayerSetup;
   p1PickId?: string;
@@ -65,6 +69,7 @@ class PlayerRuntime {
     readonly grid: MusicalGrid,
     readonly config: BalanceConfig,
     matchSeed: number,
+    readonly playbackRate: number,
     botProfile?: BotProfileConfig,
   ) {
     this.mergedNotes = song.notes.map((n) => ({ ...n }));
@@ -99,7 +104,7 @@ class PlayerRuntime {
       onHoldBroken: () => {
         this.combat.onHoldBreak();
       },
-    });
+    }, playbackRate);
 
     if (botProfile) {
       this.bot = new BotPlayer(playerIndex, botProfile, grid, config, matchSeed);
@@ -166,7 +171,11 @@ class PlayerRuntime {
       canFireDefensive: this.combat.canFireDefensive(timeMs),
       pendingIncomingTotal: this.combat.getPendingIncomingTotal(),
       incomingQueue: this.combat.incomingQueue.filter((p) => p.status === 'pending'),
-      activeNotes: this.judgement.getUpcomingStates(timeMs, 240, 2200),
+      activeNotes: this.judgement.getUpcomingStates(
+        timeMs,
+        240 * this.playbackRate,
+        2200 * this.playbackRate,
+      ),
       score: this.score.getBreakdown(),
       telemetry: this.toTelemetry(),
       lastPopup: this.judgement.lastPopup,
@@ -187,6 +196,8 @@ export class MatchEngine {
   readonly config: BalanceConfig;
   readonly grid: MusicalGrid;
   readonly matchSeed: number;
+  readonly mode: MatchMode;
+  readonly playbackRate: number;
 
   private players: [PlayerRuntime, PlayerRuntime];
   private currentTimeMs = 0;
@@ -206,6 +217,8 @@ export class MatchEngine {
   constructor(options: MatchEngineOptions) {
     this.song = options.song;
     this.matchSeed = options.matchSeed;
+    this.mode = options.mode ?? 'battle';
+    this.playbackRate = clampPlaybackRate(options.playbackRate ?? 1.0);
     this.config = cloneBalanceConfig(options.config);
     if (!options.config?.timing) {
       this.config.timing = computeOsuManiaTimingWindows(
@@ -217,11 +230,29 @@ export class MatchEngine {
     this.p1PickId = options.p1PickId ?? this.song.id;
     this.p2PickId = options.p2PickId ?? this.song.id;
     this.p1BotProfile = options.p1.botProfile;
-    this.p2BotProfile = options.p2.botProfile;
+    this.p2BotProfile = this.mode === 'solo' ? undefined : options.p2.botProfile;
 
     this.players = [
-      new PlayerRuntime(0, options.p1.label, this.song, this.grid, this.config, this.matchSeed, options.p1.botProfile),
-      new PlayerRuntime(1, options.p2.label, this.song, this.grid, this.config, this.matchSeed, options.p2.botProfile),
+      new PlayerRuntime(
+        0,
+        options.p1.label,
+        this.song,
+        this.grid,
+        this.config,
+        this.matchSeed,
+        this.playbackRate,
+        options.p1.botProfile,
+      ),
+      new PlayerRuntime(
+        1,
+        options.p2.label,
+        this.song,
+        this.grid,
+        this.config,
+        this.matchSeed,
+        this.playbackRate,
+        this.mode === 'solo' ? undefined : options.p2.botProfile,
+      ),
     ];
   }
 
@@ -261,7 +292,7 @@ export class MatchEngine {
   }
 
   triggerFire(playerIndex: 0 | 1, timeMs: number): boolean {
-    if (this.finished) return false;
+    if (this.finished || this.mode === 'solo') return false;
     const player = this.players[playerIndex];
     const outcome = player.combat.fire(timeMs);
     if (!outcome.fired) return false;
@@ -288,17 +319,18 @@ export class MatchEngine {
       sourcePlayer,
       targetPlayer,
       initialAmount: amount,
-      remainingAmount: amount,
+      remainingAmount: this.mode === 'solo' ? 0 : amount,
       tier,
       createdAtMs: timeMs,
       settleAtMs,
       earliestNoteMs,
       seed: hashSeed(this.matchSeed, 'debug', targetPlayer, seq, Math.round(timeMs)),
-      status: 'pending',
-      canceledAmount: 0,
+      status: this.mode === 'solo' ? 'canceled' : 'pending',
+      canceledAmount: this.mode === 'solo' ? amount : 0,
       generatedJunkCount: 0,
       overflowAmount: 0,
     };
+    if (this.mode === 'solo') return pkt;
     target.combat.enqueueIncoming(pkt);
     this.pushEffect({
       type: 'attack_sent',
@@ -350,6 +382,31 @@ export class MatchEngine {
   step(timeMs: number): void {
     this.currentTimeMs = timeMs;
     if (this.finished) return;
+
+    if (this.mode === 'solo') {
+      const p0 = this.players[0];
+      if (p0.bot) {
+        const upcoming = p0.judgement.getUpcomingStates(
+          timeMs,
+          0,
+          2200 * this.playbackRate,
+        );
+        p0.bot.scheduleNotes(upcoming, p0.mergedNotes);
+        const actions = p0.bot.popActionsUntil(timeMs);
+        for (const act of actions) {
+          if (act.type === 'down') {
+            this.handleInputDown(0, act.lane, act.timeMs);
+          } else {
+            this.handleInputUp(0, act.lane, act.timeMs);
+          }
+        }
+      }
+      p0.judgement.update(timeMs);
+      if (timeMs >= this.song.durationMs) {
+        this.finalizeMatch();
+      }
+      return;
+    }
 
     // 1. Settle ready incoming packets & materialize Junk notes
     for (const player of this.players) {
@@ -454,6 +511,38 @@ export class MatchEngine {
     if (this.result) return this.result;
     this.finished = true;
 
+    if (this.mode === 'solo') {
+      const p0 = this.players[0];
+      p0.judgement.update(this.song.durationMs + 1000 * this.playbackRate);
+      const peak = DifficultyAnalyzer.computePeakMetrics(p0.mergedNotes, this.config);
+      p0.peakLocalMergedNPS = Math.max(p0.peakLocalMergedNPS, peak.peakNPS);
+      p0.peakMergedDifficulty = Math.max(p0.peakMergedDifficulty, peak.peakDifficulty);
+
+      const telemetry: MatchTelemetry = {
+        songId: this.song.id,
+        durationMs: this.song.durationMs,
+        mode: this.mode,
+        playbackRate: this.playbackRate,
+        scoringMode: this.config.scoringMode,
+        fireMode: this.config.fireMode,
+        auditViolations: 0,
+        auditDetails: [],
+        players: [p0.toTelemetry(), this.players[1].toTelemetry()],
+      };
+      const scores: [ReturnType<ScoreEngine['getBreakdown']>, ReturnType<ScoreEngine['getBreakdown']>] = [
+        p0.score.getBreakdown(),
+        this.players[1].score.getBreakdown(),
+      ];
+      this.result = {
+        winner: 0,
+        winReason: 'match_score',
+        scores,
+        telemetry,
+        hitErrors: [p0.score.getHitErrorsMs(), []],
+      };
+      return this.result;
+    }
+
     // Ensure any lingering notes are closed cleanly
     for (const p of this.players) {
       p.judgement.update(this.song.durationMs + 1000);
@@ -482,6 +571,8 @@ export class MatchEngine {
     const telemetry: MatchTelemetry = {
       songId: this.song.id,
       durationMs: this.song.durationMs,
+      mode: this.mode,
+      playbackRate: this.playbackRate,
       scoringMode: this.config.scoringMode,
       fireMode: this.config.fireMode,
       auditViolations: auditDetails.length,
@@ -494,7 +585,13 @@ export class MatchEngine {
       this.players[1].score.getBreakdown(),
     ];
 
-    this.result = ScoreEngine.resolveMatchWinner(scores, telemetry);
+    this.result = {
+      ...ScoreEngine.resolveMatchWinner(scores, telemetry),
+      hitErrors: [
+        this.players[0].score.getHitErrorsMs(),
+        this.players[1].score.getHitErrorsMs(),
+      ],
+    };
     return this.result;
   }
 
@@ -504,6 +601,8 @@ export class MatchEngine {
     return {
       timeMs: this.currentTimeMs,
       durationMs: this.song.durationMs,
+      mode: this.mode,
+      playbackRate: this.playbackRate,
       song: this.song,
       attackCutoffMs: this.grid.attackCutoffMs,
       attacksLocked: this.currentTimeMs > this.grid.attackCutoffMs,
@@ -523,6 +622,8 @@ export class MatchEngine {
   exportReplay(): ReplayData {
     return {
       version: 1,
+      mode: this.mode,
+      playbackRate: this.playbackRate,
       matchSeed: this.matchSeed,
       songId: this.song.id,
       p1PickId: this.p1PickId,

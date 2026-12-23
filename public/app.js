@@ -1852,7 +1852,8 @@ var JudgementEngine = class {
   lastPopup;
   recentPopups;
   popupSeq;
-  constructor(initialNotes, config, callbacks = {}) {
+  playbackRate;
+  constructor(initialNotes, config, callbacks = {}, playbackRate = 1) {
     this.config = config;
     this.callbacks = callbacks;
     this.statesById = /* @__PURE__ */ new Map();
@@ -1881,6 +1882,7 @@ var JudgementEngine = class {
     this.lastPopup = null;
     this.recentPopups = [];
     this.popupSeq = 0;
+    this.playbackRate = Math.max(0.5, Math.min(2, Number.isFinite(playbackRate) ? playbackRate : 1));
     this.addNotes(initialNotes);
   }
   addNotes(notes) {
@@ -1958,7 +1960,7 @@ var JudgementEngine = class {
       }
     }
     if (!candidate) return null;
-    const delta = timeMs - candidate.note.timeMs;
+    const delta = (timeMs - candidate.note.timeMs) / this.playbackRate;
     const tier = classifyOsuTapHit(delta, w);
     if (tier === "ignore") {
       return null;
@@ -1980,7 +1982,7 @@ var JudgementEngine = class {
     const activeHold = this.activeHoldsByLane[lane];
     if (!activeHold || !activeHold.isHolding) return;
     const endMs = activeHold.note.endMs ?? activeHold.note.timeMs;
-    const tailDelta = timeMs - endMs;
+    const tailDelta = (timeMs - endMs) / this.playbackRate;
     const tailTier = classifyOsuHoldTail(tailDelta, this.config.timing);
     if (tailTier !== "miss") {
       this.completeHold(activeHold, timeMs, tailTier, tailDelta);
@@ -1996,15 +1998,15 @@ var JudgementEngine = class {
     const tw = computeOsuManiaTailWindows(w);
     for (let lane = 0; lane < 4; lane++) {
       const hold = this.activeHoldsByLane[lane];
-      if (hold && hold.isHolding && hold.note.endMs !== null && timeMs > hold.note.endMs + tw.mehMs) {
-        this.breakHold(hold, timeMs, timeMs - hold.note.endMs);
+      if (hold && hold.isHolding && hold.note.endMs !== null && (timeMs - hold.note.endMs) / this.playbackRate > tw.mehMs) {
+        this.breakHold(hold, timeMs, (timeMs - hold.note.endMs) / this.playbackRate);
       }
     }
     for (let lane = 0; lane < 4; lane++) {
       const queue = this.laneQueues[lane];
       for (const st of queue) {
         if (st.judged) continue;
-        if (timeMs > st.note.timeMs + w.mehMs) {
+        if ((timeMs - st.note.timeMs) / this.playbackRate > w.mehMs) {
           this.applyNoteJudgement(st, "miss", null, timeMs);
           if (st.note.kind === "hold") {
             this.resolveMissedHoldTail(st);
@@ -2154,6 +2156,10 @@ var ScoreEngine = class {
   junkMiss;
   absErrorSum;
   absErrorCount;
+  signedErrorCount;
+  signedErrorMean;
+  signedErrorM2;
+  hitErrorsMs;
   constructor(originalNoteCount, config) {
     this.config = config;
     this.originalJudged = 0;
@@ -2173,6 +2179,10 @@ var ScoreEngine = class {
     this.junkMiss = 0;
     this.absErrorSum = 0;
     this.absErrorCount = 0;
+    this.signedErrorCount = 0;
+    this.signedErrorMean = 0;
+    this.signedErrorM2 = 0;
+    this.hitErrorsMs = [];
     this.originalTotal = Math.max(1, originalNoteCount);
   }
   registerIncomingJunk(count) {
@@ -2182,6 +2192,14 @@ var ScoreEngine = class {
     if (hitErrorMs !== null && tier !== "miss") {
       this.absErrorSum += Math.abs(hitErrorMs);
       this.absErrorCount++;
+      if (source === "original") {
+        this.hitErrorsMs.push(hitErrorMs);
+        this.signedErrorCount++;
+        const delta = hitErrorMs - this.signedErrorMean;
+        this.signedErrorMean += delta / this.signedErrorCount;
+        const delta2 = hitErrorMs - this.signedErrorMean;
+        this.signedErrorM2 += delta * delta2;
+      }
     }
     if (source === "original") {
       this.originalJudged++;
@@ -2226,6 +2244,9 @@ var ScoreEngine = class {
   }
   recordHoldBreak(_source) {
   }
+  getHitErrorsMs() {
+    return this.hitErrorsMs.slice();
+  }
   getBreakdown() {
     const sc = this.config.scoring;
     const denom = Math.max(1, this.originalJudged > 0 ? this.originalJudged : 1);
@@ -2243,6 +2264,9 @@ var ScoreEngine = class {
       matchScore = clamp4(chartScore + junkBonusPct, 0, 125);
     }
     const meanAbsErrorMs = this.absErrorCount === 0 ? 0 : this.absErrorSum / this.absErrorCount;
+    const meanSignedErrorMs = this.signedErrorCount === 0 ? 0 : this.signedErrorMean;
+    const stdDevErrorMs = this.signedErrorCount === 0 ? 0 : Math.sqrt(this.signedErrorM2 / this.signedErrorCount);
+    const unstableRate = stdDevErrorMs * 10;
     return {
       originalTotal: this.originalTotal,
       originalJudged: this.originalJudged,
@@ -2265,7 +2289,10 @@ var ScoreEngine = class {
       junkLeakagePct,
       junkBonusPct,
       matchScore,
-      meanAbsErrorMs
+      meanAbsErrorMs,
+      meanSignedErrorMs,
+      stdDevErrorMs,
+      unstableRate
     };
   }
   static resolveMatchWinner(scores, telemetry) {
@@ -2295,6 +2322,112 @@ var ScoreEngine = class {
   }
 };
 
+// src/core/solo_grade.ts
+var SOLO_RATE_MIN = 0.75;
+var SOLO_RATE_MAX = 1.25;
+var SOLO_RATE_STEP = 0.05;
+function clampPlaybackRate(rate) {
+  if (!Number.isFinite(rate)) return 1;
+  const clamped = Math.max(SOLO_RATE_MIN, Math.min(SOLO_RATE_MAX, rate));
+  return Math.round(clamped * 100) / 100;
+}
+function computeSoloGrade(score) {
+  const acc = score.chartScore;
+  if (score.originalJudged > 0 && score.originalMiss === 0 && acc >= 99.995) {
+    return "SS";
+  }
+  if (acc >= 95) return "S";
+  if (acc >= 90) return "A";
+  if (acc >= 80) return "B";
+  if (acc >= 70) return "C";
+  return "D";
+}
+function computeSoloClearLamp(score) {
+  if (score.originalJudged === 0) return "CLEAR";
+  if (score.originalMiss === 0 && score.originalMeh === 0 && score.originalGood === 0 && score.originalGreat === 0) {
+    return "AP";
+  }
+  if (score.originalMiss === 0) return "FC";
+  return "CLEAR";
+}
+function getSoloGradeColor(grade) {
+  switch (grade) {
+    case "SS":
+      return "#D4FF33";
+    case "S":
+      return "#38BDF8";
+    case "A":
+      return "#4ADE80";
+    case "B":
+      return "#FBBF24";
+    case "C":
+      return "#FB923C";
+    case "D":
+      return "#FF3355";
+  }
+}
+function computeErrorHistogram(hitErrorsMs, timing, binSizeMs = 5) {
+  const safeBin = Math.max(1, Math.round(binSizeMs));
+  const rawRange = Math.max(timing.mehMs, 100);
+  const halfSteps = Math.ceil(rawRange / safeBin);
+  const rangeMs = halfSteps * safeBin;
+  const binCount = halfSteps * 2 + 1;
+  const bins = [];
+  for (let i = 0; i < binCount; i++) {
+    const centerMs = (i - halfSteps) * safeBin;
+    const rawTier = classifyOsuTapHit(centerMs, timing);
+    const tier = rawTier === "ignore" ? "miss" : rawTier;
+    bins.push({
+      centerMs,
+      count: 0,
+      tier
+    });
+  }
+  let sampleCount = 0;
+  let mean = 0;
+  let m2 = 0;
+  let earlyCount = 0;
+  let lateCount = 0;
+  let exactCount = 0;
+  for (const err of hitErrorsMs) {
+    if (!Number.isFinite(err)) continue;
+    sampleCount++;
+    const delta = err - mean;
+    mean += delta / sampleCount;
+    m2 += delta * (err - mean);
+    if (err < -0.5) earlyCount++;
+    else if (err > 0.5) lateCount++;
+    else exactCount++;
+    const idx = Math.max(0, Math.min(binCount - 1, Math.round(err / safeBin) + halfSteps));
+    bins[idx].count++;
+  }
+  let maxCount = 0;
+  for (const b of bins) {
+    if (b.count > maxCount) maxCount = b.count;
+  }
+  const stdDevMs = sampleCount === 0 ? 0 : Math.sqrt(m2 / sampleCount);
+  const unstableRate = stdDevMs * 10;
+  const nonExact = earlyCount + lateCount;
+  const earlyPct = nonExact === 0 ? 50 : earlyCount / nonExact * 100;
+  const latePct = nonExact === 0 ? 50 : lateCount / nonExact * 100;
+  const suggestedOffsetDeltaMs = sampleCount >= 10 && Math.abs(mean) >= 3 ? Math.round(mean) : null;
+  return {
+    bins,
+    maxCount,
+    rangeMs,
+    sampleCount,
+    meanMs: mean,
+    stdDevMs,
+    unstableRate,
+    earlyCount,
+    lateCount,
+    exactCount,
+    earlyPct,
+    latePct,
+    suggestedOffsetDeltaMs
+  };
+}
+
 // src/core/match_engine.ts
 var PlayerRuntime = class {
   playerIndex;
@@ -2302,6 +2435,7 @@ var PlayerRuntime = class {
   song;
   grid;
   config;
+  playbackRate;
   judgement;
   score;
   combat;
@@ -2313,12 +2447,13 @@ var PlayerRuntime = class {
   originalMissDuringJunkWindow;
   peakLocalMergedNPS;
   peakMergedDifficulty;
-  constructor(playerIndex, label, song, grid, config, matchSeed, botProfile) {
+  constructor(playerIndex, label, song, grid, config, matchSeed, playbackRate, botProfile) {
     this.playerIndex = playerIndex;
     this.label = label;
     this.song = song;
     this.grid = grid;
     this.config = config;
+    this.playbackRate = playbackRate;
     this.packetEarliestById = /* @__PURE__ */ new Map();
     this.bot = null;
     this.totalJunkSpawned = 0;
@@ -2354,7 +2489,7 @@ var PlayerRuntime = class {
       onHoldBroken: () => {
         this.combat.onHoldBreak();
       }
-    });
+    }, playbackRate);
     if (botProfile) {
       this.bot = new BotPlayer(playerIndex, botProfile, grid, config, matchSeed);
     }
@@ -2422,7 +2557,7 @@ var PlayerRuntime = class {
       canFireDefensive: this.combat.canFireDefensive(timeMs),
       pendingIncomingTotal: this.combat.getPendingIncomingTotal(),
       incomingQueue: this.combat.incomingQueue.filter((p) => p.status === "pending"),
-      activeNotes: this.judgement.getUpcomingStates(timeMs, 240, 2200),
+      activeNotes: this.judgement.getUpcomingStates(timeMs, 240 * this.playbackRate, 2200 * this.playbackRate),
       score: this.score.getBreakdown(),
       telemetry: this.toTelemetry(),
       lastPopup: this.judgement.lastPopup,
@@ -2438,6 +2573,8 @@ var MatchEngine = class {
   config;
   grid;
   matchSeed;
+  mode;
+  playbackRate;
   players;
   currentTimeMs = 0;
   finished = false;
@@ -2454,6 +2591,8 @@ var MatchEngine = class {
   constructor(options) {
     this.song = options.song;
     this.matchSeed = options.matchSeed;
+    this.mode = options.mode ?? "battle";
+    this.playbackRate = clampPlaybackRate(options.playbackRate ?? 1);
     this.config = cloneBalanceConfig(options.config);
     if (!options.config?.timing) {
       this.config.timing = computeOsuManiaTimingWindows(this.song.overallDifficulty ?? DEFAULT_OSU_OD);
@@ -2463,10 +2602,10 @@ var MatchEngine = class {
     this.p1PickId = options.p1PickId ?? this.song.id;
     this.p2PickId = options.p2PickId ?? this.song.id;
     this.p1BotProfile = options.p1.botProfile;
-    this.p2BotProfile = options.p2.botProfile;
+    this.p2BotProfile = this.mode === "solo" ? void 0 : options.p2.botProfile;
     this.players = [
-      new PlayerRuntime(0, options.p1.label, this.song, this.grid, this.config, this.matchSeed, options.p1.botProfile),
-      new PlayerRuntime(1, options.p2.label, this.song, this.grid, this.config, this.matchSeed, options.p2.botProfile)
+      new PlayerRuntime(0, options.p1.label, this.song, this.grid, this.config, this.matchSeed, this.playbackRate, options.p1.botProfile),
+      new PlayerRuntime(1, options.p2.label, this.song, this.grid, this.config, this.matchSeed, this.playbackRate, this.mode === "solo" ? void 0 : options.p2.botProfile)
     ];
   }
   getTimeMs() {
@@ -2510,7 +2649,7 @@ var MatchEngine = class {
     this.players[playerIndex].judgement.handleKeyUp(lane, timeMs);
   }
   triggerFire(playerIndex, timeMs) {
-    if (this.finished) return false;
+    if (this.finished || this.mode === "solo") return false;
     const player = this.players[playerIndex];
     const outcome = player.combat.fire(timeMs);
     if (!outcome.fired) return false;
@@ -2539,17 +2678,18 @@ var MatchEngine = class {
       sourcePlayer,
       targetPlayer,
       initialAmount: amount,
-      remainingAmount: amount,
+      remainingAmount: this.mode === "solo" ? 0 : amount,
       tier,
       createdAtMs: timeMs,
       settleAtMs,
       earliestNoteMs,
       seed: hashSeed(this.matchSeed, "debug", targetPlayer, seq, Math.round(timeMs)),
-      status: "pending",
-      canceledAmount: 0,
+      status: this.mode === "solo" ? "canceled" : "pending",
+      canceledAmount: this.mode === "solo" ? amount : 0,
       generatedJunkCount: 0,
       overflowAmount: 0
     };
+    if (this.mode === "solo") return pkt;
     target.combat.enqueueIncoming(pkt);
     this.pushEffect({
       type: "attack_sent",
@@ -2596,6 +2736,26 @@ var MatchEngine = class {
   step(timeMs) {
     this.currentTimeMs = timeMs;
     if (this.finished) return;
+    if (this.mode === "solo") {
+      const p0 = this.players[0];
+      if (p0.bot) {
+        const upcoming = p0.judgement.getUpcomingStates(timeMs, 0, 2200 * this.playbackRate);
+        p0.bot.scheduleNotes(upcoming, p0.mergedNotes);
+        const actions = p0.bot.popActionsUntil(timeMs);
+        for (const act of actions) {
+          if (act.type === "down") {
+            this.handleInputDown(0, act.lane, act.timeMs);
+          } else {
+            this.handleInputUp(0, act.lane, act.timeMs);
+          }
+        }
+      }
+      p0.judgement.update(timeMs);
+      if (timeMs >= this.song.durationMs) {
+        this.finalizeMatch();
+      }
+      return;
+    }
     for (const player of this.players) {
       const ready = player.combat.popReadyPackets(timeMs);
       for (const pkt of ready) {
@@ -2670,6 +2830,42 @@ var MatchEngine = class {
   finalizeMatch() {
     if (this.result) return this.result;
     this.finished = true;
+    if (this.mode === "solo") {
+      const p0 = this.players[0];
+      p0.judgement.update(this.song.durationMs + 1e3 * this.playbackRate);
+      const peak = DifficultyAnalyzer.computePeakMetrics(p0.mergedNotes, this.config);
+      p0.peakLocalMergedNPS = Math.max(p0.peakLocalMergedNPS, peak.peakNPS);
+      p0.peakMergedDifficulty = Math.max(p0.peakMergedDifficulty, peak.peakDifficulty);
+      const telemetry2 = {
+        songId: this.song.id,
+        durationMs: this.song.durationMs,
+        mode: this.mode,
+        playbackRate: this.playbackRate,
+        scoringMode: this.config.scoringMode,
+        fireMode: this.config.fireMode,
+        auditViolations: 0,
+        auditDetails: [],
+        players: [
+          p0.toTelemetry(),
+          this.players[1].toTelemetry()
+        ]
+      };
+      const scores2 = [
+        p0.score.getBreakdown(),
+        this.players[1].score.getBreakdown()
+      ];
+      this.result = {
+        winner: 0,
+        winReason: "match_score",
+        scores: scores2,
+        telemetry: telemetry2,
+        hitErrors: [
+          p0.score.getHitErrorsMs(),
+          []
+        ]
+      };
+      return this.result;
+    }
     for (const p of this.players) {
       p.judgement.update(this.song.durationMs + 1e3);
       const peak = DifficultyAnalyzer.computePeakMetrics(p.mergedNotes, this.config);
@@ -2685,6 +2881,8 @@ var MatchEngine = class {
     const telemetry = {
       songId: this.song.id,
       durationMs: this.song.durationMs,
+      mode: this.mode,
+      playbackRate: this.playbackRate,
       scoringMode: this.config.scoringMode,
       fireMode: this.config.fireMode,
       auditViolations: auditDetails.length,
@@ -2698,7 +2896,13 @@ var MatchEngine = class {
       this.players[0].score.getBreakdown(),
       this.players[1].score.getBreakdown()
     ];
-    this.result = ScoreEngine.resolveMatchWinner(scores, telemetry);
+    this.result = {
+      ...ScoreEngine.resolveMatchWinner(scores, telemetry),
+      hitErrors: [
+        this.players[0].score.getHitErrorsMs(),
+        this.players[1].score.getHitErrorsMs()
+      ]
+    };
     return this.result;
   }
   getSnapshot() {
@@ -2706,6 +2910,8 @@ var MatchEngine = class {
     return {
       timeMs: this.currentTimeMs,
       durationMs: this.song.durationMs,
+      mode: this.mode,
+      playbackRate: this.playbackRate,
       song: this.song,
       attackCutoffMs: this.grid.attackCutoffMs,
       attacksLocked: this.currentTimeMs > this.grid.attackCutoffMs,
@@ -2724,6 +2930,8 @@ var MatchEngine = class {
   exportReplay() {
     return {
       version: 1,
+      mode: this.mode,
+      playbackRate: this.playbackRate,
       matchSeed: this.matchSeed,
       songId: this.song.id,
       p1PickId: this.p1PickId,
@@ -3058,6 +3266,7 @@ function parseOsuFile(rawText, options) {
   let overallDifficulty = 5;
   let audioFileName = "";
   let audioLeadInMs = 0;
+  let previewTimeMs;
   let title = "";
   let titleUnicode = "";
   let artist = "";
@@ -3081,7 +3290,12 @@ function parseOsuFile(rawText, options) {
       const [k, v] = kv;
       if (k === "AudioFilename") audioFileName = v;
       else if (k === "AudioLeadIn") audioLeadInMs = Math.max(0, Number(v) || 0);
-      else if (k === "Mode") mode = Math.round(Number(v) || 0);
+      else if (k === "PreviewTime") {
+        const parsedPreview = Number(v);
+        if (Number.isFinite(parsedPreview) && parsedPreview >= 0) {
+          previewTimeMs = Math.round(parsedPreview);
+        }
+      } else if (k === "Mode") mode = Math.round(Number(v) || 0);
     } else if (section === "Metadata") {
       const kv = splitKeyValue(line);
       if (!kv) continue;
@@ -3333,6 +3547,7 @@ function parseOsuFile(rawText, options) {
     versionName,
     creator,
     audioLeadInMs,
+    previewTimeMs,
     audioFileName,
     backgroundFileName,
     timingSections: timingSections.length > 0 ? timingSections : [
@@ -4844,6 +5059,30 @@ function pickMatchSong(p1PickId, p2PickId, seed) {
 }
 
 // src/web/audio_clock.ts
+function computeClockSongTimeMs(ctxNowSec, anchorCtxSec, outputLatencySec, userOffsetMs, playbackRate) {
+  const rate = clampPlaybackRate(playbackRate);
+  const effectiveSec = ctxNowSec - anchorCtxSec - outputLatencySec - userOffsetMs / 1e3;
+  return effectiveSec * 1e3 * rate;
+}
+function computeClockResumeParams(ctxNowSec, pausedAtSongMs, outputLatencySec, userOffsetMs, playbackRate) {
+  const rate = clampPlaybackRate(playbackRate);
+  const compRealSec = outputLatencySec + userOffsetMs / 1e3;
+  const rawSongSec = pausedAtSongMs / 1e3 + compRealSec * rate;
+  if (rawSongSec < 0) {
+    const anchorCtxSec2 = ctxNowSec + Math.abs(rawSongSec) / rate;
+    return {
+      anchorCtxSec: anchorCtxSec2,
+      startAtSec: anchorCtxSec2,
+      bufferOffsetSec: 0
+    };
+  }
+  const anchorCtxSec = ctxNowSec - rawSongSec / rate;
+  return {
+    anchorCtxSec,
+    startAtSec: ctxNowSec,
+    bufferOffsetSec: rawSongSec
+  };
+}
 var AudioClock = class {
   ctx;
   source;
@@ -4852,9 +5091,9 @@ var AudioClock = class {
   paused;
   /** AudioContext.currentTime when songTimeMs === 0 */
   anchorCtxTime;
-  countdownStartPerfMs;
   pausedAtSongMs;
   leadInMs;
+  playbackRate;
   userOffsetMs;
   volume;
   muted;
@@ -4864,9 +5103,9 @@ var AudioClock = class {
     this.started = false;
     this.paused = false;
     this.anchorCtxTime = 0;
-    this.countdownStartPerfMs = 0;
     this.pausedAtSongMs = 0;
     this.leadInMs = 2200;
+    this.playbackRate = 1;
     this.userOffsetMs = 0;
     this.volume = 0.72;
     this.muted = false;
@@ -4877,25 +5116,32 @@ var AudioClock = class {
     this.gainNode.gain.value = this.volume;
     this.gainNode.connect(outputNode ?? this.ctx.destination);
   }
+  getOutputLatencySec() {
+    return this.ctx.outputLatency ?? 0;
+  }
+  getPlaybackRate() {
+    return this.playbackRate;
+  }
   setVolume(vol, muted = this.muted) {
     this.volume = Math.max(0, Math.min(1, vol));
     this.muted = muted;
     this.gainNode.gain.value = this.muted ? 0 : this.volume;
   }
-  async start(songBuffer, leadInMs = 2200) {
+  async start(songBuffer, leadInMs = 2200, playbackRate = 1) {
     this.stop();
     if (this.ctx.state === "suspended") {
       await this.ctx.resume();
     }
     this.leadInMs = leadInMs;
+    this.playbackRate = clampPlaybackRate(playbackRate);
     this.paused = false;
     this.started = true;
     const nowCtx = this.ctx.currentTime;
     const delaySec = leadInMs / 1e3;
     this.anchorCtxTime = nowCtx + delaySec;
-    this.countdownStartPerfMs = performance.now();
     const src = this.ctx.createBufferSource();
     src.buffer = songBuffer;
+    src.playbackRate.value = this.playbackRate;
     src.connect(this.gainNode);
     src.start(this.anchorCtxTime);
     this.source = src;
@@ -4910,23 +5156,18 @@ var AudioClock = class {
     if (!this.started || !this.paused) return;
     this.paused = false;
     const nowCtx = this.ctx.currentTime;
-    if (this.pausedAtSongMs < 0) {
-      const remLeadSec = Math.abs(this.pausedAtSongMs) / 1e3;
-      this.anchorCtxTime = nowCtx + remLeadSec;
-      const src = this.ctx.createBufferSource();
-      src.buffer = songBuffer;
-      src.connect(this.gainNode);
-      src.start(this.anchorCtxTime);
-      this.source = src;
+    const params = computeClockResumeParams(nowCtx, this.pausedAtSongMs, this.getOutputLatencySec(), this.userOffsetMs, this.playbackRate);
+    this.anchorCtxTime = params.anchorCtxSec;
+    const src = this.ctx.createBufferSource();
+    src.buffer = songBuffer;
+    src.playbackRate.value = this.playbackRate;
+    src.connect(this.gainNode);
+    if (params.bufferOffsetSec > 0) {
+      src.start(params.startAtSec, params.bufferOffsetSec);
     } else {
-      const offsetSec = this.pausedAtSongMs / 1e3;
-      this.anchorCtxTime = nowCtx - offsetSec;
-      const src = this.ctx.createBufferSource();
-      src.buffer = songBuffer;
-      src.connect(this.gainNode);
-      src.start(nowCtx, offsetSec);
-      this.source = src;
+      src.start(params.startAtSec);
     }
+    this.source = src;
   }
   stop() {
     this.started = false;
@@ -4947,17 +5188,15 @@ var AudioClock = class {
     return this.paused;
   }
   getSongTimeMs() {
-    if (!this.started) return -this.leadInMs;
+    if (!this.started) return -this.leadInMs * this.playbackRate;
     if (this.paused) return this.pausedAtSongMs;
-    const outputLatencyMs = (this.ctx.outputLatency ?? 0) * 1e3;
-    const rawMs = (this.ctx.currentTime - this.anchorCtxTime) * 1e3;
-    return rawMs - outputLatencyMs - this.userOffsetMs;
+    return computeClockSongTimeMs(this.ctx.currentTime, this.anchorCtxTime, this.getOutputLatencySec(), this.userOffsetMs, this.playbackRate);
   }
   /** Maps a DOM KeyboardEvent timestamp to accurate audio-clock song time. */
   eventToSongTimeMs(eventTimeStamp) {
     if (!this.started || this.paused) return this.getSongTimeMs();
     const ageMs = Math.max(0, Math.min(40, performance.now() - eventTimeStamp));
-    return this.getSongTimeMs() - ageMs;
+    return this.getSongTimeMs() - ageMs * this.playbackRate;
   }
 };
 
@@ -5637,6 +5876,60 @@ function drawFactionStageBackdrop(ctx, w, h, opts) {
   ctx.stroke();
   ctx.restore();
 }
+function drawSoloStudioBackdrop(ctx, w, h, opts) {
+  const scale = opts.gradIntensity / 100;
+  const pulse = 0.5 + 0.5 * Math.sin(opts.timeMs * 32e-4);
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(0, 0, w, h);
+  if (opts.backgroundImage && opts.backgroundImage.complete && opts.backgroundImage.naturalWidth > 0) {
+    const iw = opts.backgroundImage.naturalWidth;
+    const ih = opts.backgroundImage.naturalHeight;
+    const imgScale = Math.max(w / iw, h / ih);
+    const dw = iw * imgScale;
+    const dh = ih * imgScale;
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    ctx.drawImage(opts.backgroundImage, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    ctx.restore();
+    ctx.fillStyle = "rgba(8, 11, 15, 0.72)";
+    ctx.fillRect(0, 0, w, h);
+  }
+  const ctr = ctx.createRadialGradient(w / 2, h * 0.5, 24, w / 2, h * 0.5, Math.max(w * 0.34, 280));
+  ctr.addColorStop(0, `rgba(${C.blue1PLightRgb}, ${(0.11 + 0.025 * pulse) * Math.min(1.3, scale || 0.6)})`);
+  ctr.addColorStop(0.55, "rgba(212, 255, 51, 0.028)");
+  ctr.addColorStop(1, "rgba(8, 11, 15, 0)");
+  ctx.fillStyle = ctr;
+  ctx.fillRect(0, 0, w, h);
+  if (scale > 0.01) {
+    const edgeAlpha = Math.min(0.32, 0.18 * scale);
+    const span = w * 0.28;
+    const lg = ctx.createLinearGradient(0, 0, span, 0);
+    lg.addColorStop(0, `rgba(${C.blue1PRgb}, ${edgeAlpha})`);
+    lg.addColorStop(1, `rgba(${C.blue1PRgb}, 0)`);
+    ctx.fillStyle = lg;
+    ctx.fillRect(0, 0, span, h);
+    const rg = ctx.createLinearGradient(w, 0, w - span, 0);
+    rg.addColorStop(0, `rgba(${C.blue1PRgb}, ${edgeAlpha})`);
+    rg.addColorStop(1, `rgba(${C.blue1PRgb}, 0)`);
+    ctx.fillStyle = rg;
+    ctx.fillRect(w - span, 0, span, h);
+  }
+  ctx.save();
+  ctx.fillStyle = "rgba(56, 189, 248, 0.65)";
+  ctx.fillRect(0, opts.topBarH, 3, Math.max(0, h - opts.topBarH));
+  ctx.fillRect(w - 3, opts.topBarH, 3, Math.max(0, h - opts.topBarH));
+  ctx.strokeStyle = C.volt;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(10, opts.topBarH + 18);
+  ctx.lineTo(10, opts.topBarH + 8);
+  ctx.lineTo(24, opts.topBarH + 8);
+  ctx.moveTo(w - 10, opts.topBarH + 18);
+  ctx.lineTo(w - 10, opts.topBarH + 8);
+  ctx.lineTo(w - 24, opts.topBarH + 8);
+  ctx.stroke();
+  ctx.restore();
+}
 
 // src/web/i18n.ts
 var STORAGE_KEY = "battlerhythm_locale";
@@ -5848,7 +6141,7 @@ var EN = {
   menu_mp_desc: "Inspect the online battle tree: Free Battle (BO1), Ranked (BO3), and Private Rooms (6-digit code & .osz SHA-256 sync).",
   menu_mp_cta: "OPEN BRANCH",
   menu_sp_title: "Single Player",
-  menu_sp_desc: "Launch Simulated Battle (1v1 vs AI Bot, .osz import, V3 Red/Blue Clash Stage) or preview upcoming Solo Practice.",
+  menu_sp_desc: "Play Pure Practice / Solo (0.75x\u20131.25x rates, PB tracking & hit-error histogram) or Simulated Battle (1v1 AI Bot, V3 Clash Stage).",
   menu_sp_cta: "ENTER SINGLE PLAYER",
   menu_settings_title: "Settings",
   menu_settings_desc: "Configure Master & Channel Volume, Scroll Speed, Custom 4K Keybinds, 120 BPM Delay Calibration, Visual Fine-Tuning, Language & Dev Sandbox.",
@@ -5868,7 +6161,8 @@ var EN = {
   // [1.2] Single Player
   sp_heading: "Single Player",
   sp_practice_title: "Practice / Solo",
-  sp_practice_desc: "Pure chart practice without Junk interference, centered 4K lane, 0.75x\u20131.25x speed rates, and hit-error histogram.",
+  sp_practice_desc: "Pure chart practice without Junk interference, centered 4K lane, 0.75x\u20131.25x speed rates, personal bests, and hit-error histogram.",
+  sp_practice_cta: "OPEN PRACTICE STUDIO",
   sp_sim_title: "Simulated Battle",
   sp_sim_desc: "Full 1v1 AI Bot battle core: grouped multi-diff song select, .osz import, 50/50 roulette, and V3 Red/Blue Clash Arena.",
   sp_sim_cta: "OPEN SONG SELECT",
@@ -5981,7 +6275,61 @@ var EN = {
   hud_rival: "RIVAL",
   hud_score_delta: "SCORE DELTA",
   res_blue_1p: "1P \xB7 BLUE SECTOR",
-  res_red_2p: "2P \xB7 RED SECTOR"
+  res_red_2p: "2P \xB7 RED SECTOR",
+  // [1.2.1] Practice / Solo Studio, Song Preview, PB & Error Histogram
+  practice_heading: "Practice / Solo",
+  practice_settings_heading: "2. Practice Studio & Speed Rate",
+  practice_pb_heading: "Personal Best",
+  practice_pb_empty: "No record yet at {rate}\xD7 \u2014 complete a run to set your benchmark.",
+  practice_pb_other_rate: "Best on another rate: {grade} \xB7 {acc}% ({rate}\xD7)",
+  practice_rate_legend: "Playback Speed Rate (0.75\xD7 \u2013 1.25\xD7)",
+  practice_rate_meta: "{rate}\xD7 \xB7 {bpm} BPM \xB7 {dur}",
+  practice_opt_watch: "Auto-Play Chart Preview (Watch AI \xB7 does not save PB)",
+  practice_quick_restart_hint: "Press ~ (Backquote) anytime during Solo Practice for instant Quick Restart.",
+  btn_start_practice: "START PRACTICE",
+  btn_quick_restart: "Restart (~)",
+  song_preview_play_aria: "Preview song highlight",
+  song_preview_stop_aria: "Stop song preview",
+  song_preview_playing: "PREVIEW",
+  hud_solo_badge: "SOLO PRACTICE",
+  hud_solo_autoplay: "AUTO-PLAY",
+  hud_solo_replay: "SOLO REPLAY",
+  hud_solo_countdown_hint: "4K: {lanes}   \xB7   RESTART: {restart}",
+  hud_solo_accuracy: "ACCURACY",
+  hud_solo_combo: "COMBO / MAX",
+  hud_solo_pb: "PERSONAL BEST",
+  hud_solo_first_run: "FIRST RUN",
+  hud_solo_ex: "EX PRECISION",
+  hud_solo_mean: "MEAN OFFSET",
+  hud_solo_ur: "UNSTABLE RATE",
+  hud_solo_nps: "LOCAL NPS",
+  hud_solo_controls: "CONTROLS",
+  res_solo_complete: "PRACTICE COMPLETE",
+  res_solo_autoplay: "AUTO-PLAY PREVIEW",
+  res_solo_replay: "SOLO REPLAY COMPLETE",
+  res_solo_new_best: "NEW PERSONAL BEST!",
+  res_solo_pb_delta: "{delta} vs PB ({pb}%)",
+  res_solo_first_pb: "First Benchmark Saved",
+  res_solo_not_saved: "Preview / Replay \u2014 PB unchanged",
+  res_solo_sub: "{song}  \xB7  \u2605 {stars} {diff}  \xB7  OD {od}  \xB7  {rate}\xD7 ({bpm} BPM)",
+  res_lamp_AP: "ALL PERFECT",
+  res_lamp_FC: "FULL COMBO",
+  res_lamp_CLEAR: "CLEAR",
+  res_solo_perf_title: "Performance & Judgement",
+  res_solo_hist_title: "Hit Error Distribution",
+  res_hist_early: "EARLY",
+  res_hist_late: "LATE",
+  res_hist_mean_prefix: "MEAN",
+  res_hist_no_data: "No non-miss hits recorded.",
+  res_hist_caption: "Mean {mean}, Unstable Rate {ur}, Early {early}% / Late {late}% ({n} hits).",
+  res_hist_stat_mean: "Mean Offset",
+  res_hist_stat_ur: "Unstable Rate (UR)",
+  res_hist_stat_split: "Early / Late",
+  res_hist_suggest_btn: "Apply Suggested Offset ({cur} \u2192 {next})",
+  res_hist_suggest_applied: "Input Offset updated to {next}!",
+  res_hist_open_calib: "Open Offset Calibration",
+  btn_retry_practice: "Retry Practice",
+  btn_back_practice: "Back to Practice"
 };
 var ZH_TW = {
   brand_tag: "4K MANIA \xD7 JUNK \u653B\u9632\u5C0D\u6230",
@@ -6182,7 +6530,7 @@ var ZH_TW = {
   menu_mp_desc: "\u6AA2\u8996\u5B8C\u6574\u9023\u7DDA\u5C0D\u6230\u6A39\u72C0\u5206\u652F\uFF1A\u81EA\u7531\u5C0D\u6230\uFF08BO1\uFF09\u3001\u5929\u68AF\u5C0D\u6230\uFF08BO3 \u6392\u4F4D\uFF09\u8207\u79C1\u4EBA\u623F\u9593\uFF086 \u78BC\u52A0\u5165\uFF0F.osz \u96DC\u6E4A\u6821\u9A57\uFF09\u3002",
   menu_mp_cta: "\u6AA2\u8996\u591A\u4EBA\u5206\u652F",
   menu_sp_title: "\u55AE\u4EBA\u6A21\u5F0F",
-  menu_sp_desc: "\u7ACB\u5373\u904A\u73A9\u6A21\u64EC\u5C0D\u6230\uFF081v1 AI Bot\u3001.osz \u532F\u5165\u3001V3 \u5DE6\u85CD\u53F3\u7D05\u5C0D\u649E\u821E\u53F0\uFF09\uFF0C\u4E26\u6AA2\u8996\u5373\u5C07\u63A8\u51FA\u7684\u4E00\u822C\u7DF4\u7FD2\u6A21\u5F0F\u3002",
+  menu_sp_desc: "\u81EA\u7531\u5207\u63DB\u4E00\u822C\u7DF4\u7FD2\uFF08\u7D14\u6253\u8B5C\u30010.75\xD7\u20131.25\xD7 \u8B8A\u901F\u3001\u6700\u4F73\u6210\u7E3E\u8207\u8AA4\u5DEE\u76F4\u65B9\u5716\uFF09\u8207\u6A21\u64EC\u5C0D\u6230\uFF081v1 AI Bot\u3001V3 \u5C0D\u649E\u821E\u53F0\uFF09\u3002",
   menu_sp_cta: "\u9032\u5165\u55AE\u4EBA\u6A21\u5F0F",
   menu_settings_title: "\u8A2D\u5B9A",
   menu_settings_desc: "\u8ABF\u6574\u4E3B\u97F3\u91CF\u8207\u7D30\u90E8\u8072\u9053\u6DF7\u97F3\u3001\u4E0B\u843D\u901F\u5EA6\u3001\u81EA\u8A02 4K \u6309\u9375\u3001120 BPM \u5EF6\u9072\u6821\u6E96\u3001\u8996\u89BA\u5FAE\u8ABF\u3001\u8A9E\u7CFB\u8207 F2 \u958B\u767C\u8005\u6C99\u76D2\u3002",
@@ -6200,7 +6548,8 @@ var ZH_TW = {
   mp_room_desc: "\u81EA\u8A02\u623F\u4E3B\u898F\u5247\u3001\u623F\u5167\u6307\u5B9A 1P \u85CD\u65B9\u6216 2P \u7D05\u65B9\u5E2D\u4F4D\u3001\u96D9\u65B9 .osz \u8B5C\u9762\u96DC\u6E4A\u6821\u9A57\u8207\u89C0\u6230\u5E2D\u652F\u63F4\u3002",
   sp_heading: "\u55AE\u4EBA\u6A21\u5F0F",
   sp_practice_title: "\u4E00\u822C\u7DF4\u7FD2",
-  sp_practice_desc: "\u7D14\u6253\u8B5C\u7121 Junk \u5E72\u64FE\u30014K \u4E3B\u8ECC\u9053\u7F6E\u4E2D\u653E\u5927\u3001\u652F\u63F4 0.75\xD7\u20131.25\xD7 \u8B8A\u901F\u8207\u8AA4\u5DEE\u76F4\u65B9\u5716\u7D50\u7B97\u3002",
+  sp_practice_desc: "\u7D14\u6253\u8B5C\u7121 Junk \u5E72\u64FE\u30014K \u4E3B\u8ECC\u9053\u7F6E\u4E2D\u653E\u5927\u3001\u652F\u63F4 0.75\xD7\u20131.25\xD7 \u8B8A\u901F\u3001\u672C\u6A5F\u500B\u4EBA\u6700\u4F73\u8207\u8AA4\u5DEE\u76F4\u65B9\u5716\u7D50\u7B97\u3002",
+  sp_practice_cta: "\u9032\u5165\u7DF4\u7FD2\u6A21\u5F0F",
   sp_sim_title: "\u6A21\u64EC\u5C0D\u6230",
   sp_sim_desc: "\u627F\u63A5\u5B8C\u6574 1v1 AI Bot \u6838\u5FC3\uFF1A\u55AE\u5361\u591A\u96E3\u5EA6\u9078\u66F2\u3001.osz \u66F2\u5305\u532F\u5165\u300150/50 \u8F2A\u76E4\u8207 V3 \u5DE6\u85CD\u53F3\u7D05\u5C0D\u649E\u821E\u53F0\u3002",
   sp_sim_cta: "\u9032\u5165\u9078\u66F2\u8207\u914D\u7F6E",
@@ -6310,7 +6659,60 @@ var ZH_TW = {
   hud_rival: "RIVAL",
   hud_score_delta: "\u5206\u6578\u5DEE (YOU)",
   res_blue_1p: "1P \xB7 \u85CD\u65B9\u6230\u5340",
-  res_red_2p: "2P \xB7 \u7D05\u65B9\u6230\u5340"
+  res_red_2p: "2P \xB7 \u7D05\u65B9\u6230\u5340",
+  practice_heading: "\u4E00\u822C\u7DF4\u7FD2",
+  practice_settings_heading: "2. \u7DF4\u7FD2\u6A21\u5F0F\u8207\u8B8A\u901F\u8A2D\u5B9A",
+  practice_pb_heading: "\u500B\u4EBA\u6700\u4F73\u6210\u7E3E (PB)",
+  practice_pb_empty: "\u6B64\u500D\u7387\uFF08{rate}\xD7\uFF09\u5C1A\u7121\u7D00\u9304 \u2014 \u5B8C\u6210\u6253\u8B5C\u5373\u53EF\u5BEB\u4E0B\u4F60\u7684\u7B2C\u4E00\u500B\u57FA\u6E96\u6210\u7E3E\u3002",
+  practice_pb_other_rate: "\u5176\u4ED6\u500D\u7387\u6700\u4F73\uFF1A{grade} \xB7 {acc}%\uFF08{rate}\xD7\uFF09",
+  practice_rate_legend: "\u66F2\u901F\u500D\u7387\u8ABF\u6574\uFF080.75\xD7 \u2013 1.25\xD7\uFF09",
+  practice_rate_meta: "{rate}\xD7 \xB7 {bpm} BPM \xB7 {dur}",
+  practice_opt_watch: "AI \u81EA\u52D5\u793A\u7BC4\u6253\u8B5C\uFF08\u4E0D\u8986\u5BEB\u500B\u4EBA\u6700\u4F73\u6210\u7E3E\uFF09",
+  practice_quick_restart_hint: "\u7DF4\u7FD2\u4E2D\u96A8\u6642\u6309 ~\uFF08\u53CD\u5F15\u865F\u9375\uFF09\u5373\u53EF\u96F6\u5EF6\u9072\u5FEB\u901F\u91CD\u958B\u3002",
+  btn_start_practice: "\u958B\u59CB\u7DF4\u7FD2",
+  btn_quick_restart: "\u5FEB\u901F\u91CD\u958B (~)",
+  song_preview_play_aria: "\u8A66\u807D\u6B4C\u66F2\u9AD8\u6F6E\u7247\u6BB5",
+  song_preview_stop_aria: "\u505C\u6B62\u8A66\u807D",
+  song_preview_playing: "\u8A66\u807D\u4E2D",
+  hud_solo_badge: "\u4E00\u822C\u7DF4\u7FD2",
+  hud_solo_autoplay: "AI \u793A\u7BC4",
+  hud_solo_replay: "\u7DF4\u7FD2\u91CD\u64AD",
+  hud_solo_countdown_hint: "\u56DB\u8ECC\uFF1A{lanes}   \xB7   \u5FEB\u901F\u91CD\u958B\uFF1A{restart}",
+  hud_solo_accuracy: "\u6E96\u78BA\u7387",
+  hud_solo_combo: "\u9023\u64CA / \u6700\u5927",
+  hud_solo_pb: "\u500B\u4EBA\u6700\u4F73",
+  hud_solo_first_run: "\u9996\u6B21\u6311\u6230",
+  hud_solo_ex: "EX \u7CBE\u6E96\u7387",
+  hud_solo_mean: "\u5E73\u5747\u8AA4\u5DEE",
+  hud_solo_ur: "\u4E0D\u7A69\u5B9A\u7387 UR",
+  hud_solo_nps: "\u5373\u6642\u5BC6\u5EA6 NPS",
+  hud_solo_controls: "\u64CD\u4F5C\u63D0\u793A",
+  res_solo_complete: "\u7DF4\u7FD2\u5B8C\u6210",
+  res_solo_autoplay: "AI \u793A\u7BC4\u5B8C\u6210",
+  res_solo_replay: "\u91CD\u64AD\u7D50\u675F",
+  res_solo_new_best: "\u5237\u65B0\u500B\u4EBA\u6700\u4F73\uFF01",
+  res_solo_pb_delta: "\u8F03 PB {delta}\uFF08\u539F {pb}%\uFF09",
+  res_solo_first_pb: "\u5DF2\u8A18\u9304\u9996\u6B21\u500B\u4EBA\u6700\u4F73",
+  res_solo_not_saved: "\u793A\u7BC4\uFF0F\u91CD\u64AD\u6A21\u5F0F \u2014 \u4E0D\u8986\u5BEB PB",
+  res_solo_sub: "{song}  \xB7  \u2605 {stars} {diff}  \xB7  OD {od}  \xB7  {rate}\xD7 ({bpm} BPM)",
+  res_lamp_AP: "ALL PERFECT",
+  res_lamp_FC: "FULL COMBO",
+  res_lamp_CLEAR: "CLEAR",
+  res_solo_perf_title: "\u6F14\u594F\u8A55\u7D1A\u8207\u5224\u5B9A\u5206\u5E03",
+  res_solo_hist_title: "\u6253\u64CA\u8AA4\u5DEE\u76F4\u65B9\u5716\uFF08Hit Error\uFF09",
+  res_hist_early: "\u504F\u65E9 EARLY",
+  res_hist_late: "\u504F\u665A LATE",
+  res_hist_mean_prefix: "\u5747\u503C",
+  res_hist_no_data: "\u5C1A\u7121\u6709\u6548\u6572\u64CA\u6A23\u672C\u3002",
+  res_hist_caption: "\u5E73\u5747\u8AA4\u5DEE {mean}\u3001UR {ur}\u3001\u504F\u65E9 {early}% / \u504F\u665A {late}%\uFF08\u5171 {n} \u6B21\u547D\u4E2D\uFF09\u3002",
+  res_hist_stat_mean: "\u5E73\u5747\u8AA4\u5DEE",
+  res_hist_stat_ur: "\u4E0D\u7A69\u5B9A\u7387 (UR)",
+  res_hist_stat_split: "\u504F\u65E9 / \u504F\u665A\u6BD4\u4F8B",
+  res_hist_suggest_btn: "\u5957\u7528\u5EFA\u8B70\u504F\u79FB\uFF08{cur} \u2192 {next}\uFF09",
+  res_hist_suggest_applied: "\u8F38\u5165\u5EF6\u9072\u5DF2\u66F4\u65B0\u70BA {next}\uFF01",
+  res_hist_open_calib: "\u958B\u555F\u5EF6\u9072\u6821\u6E96\u8996\u7A97",
+  btn_retry_practice: "\u518D\u6B21\u7DF4\u7FD2",
+  btn_back_practice: "\u8FD4\u56DE\u7DF4\u7FD2\u9078\u66F2"
 };
 var ZH_CN = {
   brand_tag: "4K MANIA \xD7 JUNK \u653B\u9632\u5BF9\u6218",
@@ -6511,7 +6913,7 @@ var ZH_CN = {
   menu_mp_desc: "\u67E5\u770B\u5B8C\u6574\u8054\u673A\u5BF9\u6218\u6811\u72B6\u5206\u652F\uFF1A\u81EA\u7531\u5BF9\u6218\uFF08BO1\uFF09\u3001\u5929\u68AF\u5BF9\u6218\uFF08BO3 \u6392\u4F4D\uFF09\u4E0E\u79C1\u4EBA\u623F\u95F4\uFF086 \u7801\u52A0\u5165\uFF0F.osz \u54C8\u5E0C\u6821\u9A8C\uFF09\u3002",
   menu_mp_cta: "\u67E5\u770B\u591A\u4EBA\u5206\u652F",
   menu_sp_title: "\u5355\u4EBA\u6A21\u5F0F",
-  menu_sp_desc: "\u7ACB\u5373\u6E38\u73A9\u6A21\u62DF\u5BF9\u6218\uFF081v1 AI Bot\u3001.osz \u5BFC\u5165\u3001V3 \u5DE6\u84DD\u53F3\u7EA2\u5BF9\u649E\u821E\u53F0\uFF09\uFF0C\u5E76\u9884\u89C8\u5373\u5C06\u63A8\u51FA\u7684\u4E00\u822C\u7EC3\u4E60\u6A21\u5F0F\u3002",
+  menu_sp_desc: "\u81EA\u7531\u5207\u6362\u4E00\u822C\u7EC3\u4E60\uFF08\u7EAF\u6253\u8C31\u30010.75\xD7\u20131.25\xD7 \u53D8\u901F\u3001\u6700\u4F73\u6210\u7EE9\u4E0E\u8BEF\u5DEE\u76F4\u65B9\u56FE\uFF09\u4E0E\u6A21\u62DF\u5BF9\u6218\uFF081v1 AI Bot\u3001V3 \u5BF9\u649E\u821E\u53F0\uFF09\u3002",
   menu_sp_cta: "\u8FDB\u5165\u5355\u4EBA\u6A21\u5F0F",
   menu_settings_title: "\u8BBE\u5B9A",
   menu_settings_desc: "\u8C03\u6574\u4E3B\u97F3\u91CF\u4E0E\u7EC6\u90E8\u58F0\u9053\u6DF7\u97F3\u3001\u4E0B\u843D\u901F\u5EA6\u3001\u81EA\u5B9A\u4E49 4K \u6309\u952E\u3001120 BPM \u5EF6\u8FDF\u6821\u51C6\u3001\u89C6\u89C9\u5FAE\u8C03\u3001\u8BED\u8A00\u4E0E F2 \u5F00\u53D1\u8005\u6C99\u76D2\u3002",
@@ -6529,7 +6931,8 @@ var ZH_CN = {
   mp_room_desc: "\u81EA\u5B9A\u4E49\u623F\u4E3B\u89C4\u5219\u3001\u623F\u5185\u6307\u5B9A 1P \u84DD\u65B9\u6216 2P \u7EA2\u65B9\u5E2D\u4F4D\u3001\u53CC\u65B9 .osz \u8C31\u9762\u54C8\u5E0C\u6821\u9A8C\u4E0E\u89C2\u6218\u5E2D\u652F\u6301\u3002",
   sp_heading: "\u5355\u4EBA\u6A21\u5F0F",
   sp_practice_title: "\u4E00\u822C\u7EC3\u4E60",
-  sp_practice_desc: "\u7EAF\u6253\u8C31\u65E0 Junk \u5E72\u6270\u30014K \u4E3B\u8F68\u9053\u5C45\u4E2D\u653E\u5927\u3001\u652F\u6301 0.75\xD7\u20131.25\xD7 \u53D8\u901F\u4E0E\u8BEF\u5DEE\u76F4\u65B9\u56FE\u7ED3\u7B97\u3002",
+  sp_practice_desc: "\u7EAF\u6253\u8C31\u65E0 Junk \u5E72\u6270\u30014K \u4E3B\u8F68\u9053\u5C45\u4E2D\u653E\u5927\u3001\u652F\u6301 0.75\xD7\u20131.25\xD7 \u53D8\u901F\u3001\u672C\u5730\u4E2A\u4EBA\u6700\u4F73\u4E0E\u8BEF\u5DEE\u76F4\u65B9\u56FE\u7ED3\u7B97\u3002",
+  sp_practice_cta: "\u8FDB\u5165\u7EC3\u4E60\u6A21\u5F0F",
   sp_sim_title: "\u6A21\u62DF\u5BF9\u6218",
   sp_sim_desc: "\u627F\u63A5\u5B8C\u6574 1v1 AI Bot \u6838\u5FC3\uFF1A\u5355\u5361\u591A\u96BE\u5EA6\u9009\u66F2\u3001.osz \u66F2\u5305\u5BFC\u5165\u300150/50 \u8F6E\u76D8\u4E0E V3 \u5DE6\u84DD\u53F3\u7EA2\u5BF9\u649E\u821E\u53F0\u3002",
   sp_sim_cta: "\u8FDB\u5165\u9009\u66F2\u4E0E\u914D\u7F6E",
@@ -6639,7 +7042,60 @@ var ZH_CN = {
   hud_rival: "RIVAL",
   hud_score_delta: "\u5206\u6570\u5DEE (YOU)",
   res_blue_1p: "1P \xB7 \u84DD\u65B9\u6218\u533A",
-  res_red_2p: "2P \xB7 \u7EA2\u65B9\u6218\u533A"
+  res_red_2p: "2P \xB7 \u7EA2\u65B9\u6218\u533A",
+  practice_heading: "\u4E00\u822C\u7EC3\u4E60",
+  practice_settings_heading: "2. \u7EC3\u4E60\u6A21\u5F0F\u4E0E\u53D8\u901F\u8BBE\u7F6E",
+  practice_pb_heading: "\u4E2A\u4EBA\u6700\u4F73\u6210\u7EE9 (PB)",
+  practice_pb_empty: "\u6B64\u500D\u7387\uFF08{rate}\xD7\uFF09\u6682\u65E0\u8BB0\u5F55 \u2014 \u5B8C\u6210\u6253\u8C31\u5373\u53EF\u5199\u4E0B\u4F60\u7684\u7B2C\u4E00\u4E2A\u57FA\u51C6\u6210\u7EE9\u3002",
+  practice_pb_other_rate: "\u5176\u4ED6\u500D\u7387\u6700\u4F73\uFF1A{grade} \xB7 {acc}%\uFF08{rate}\xD7\uFF09",
+  practice_rate_legend: "\u66F2\u901F\u500D\u7387\u8C03\u6574\uFF080.75\xD7 \u2013 1.25\xD7\uFF09",
+  practice_rate_meta: "{rate}\xD7 \xB7 {bpm} BPM \xB7 {dur}",
+  practice_opt_watch: "AI \u81EA\u52A8\u793A\u8303\u6253\u8C31\uFF08\u4E0D\u8986\u76D6\u4E2A\u4EBA\u6700\u4F73\u6210\u7EE9\uFF09",
+  practice_quick_restart_hint: "\u7EC3\u4E60\u4E2D\u968F\u65F6\u6309 ~\uFF08\u53CD\u5F15\u53F7\u952E\uFF09\u5373\u53EF\u96F6\u5EF6\u8FDF\u5FEB\u901F\u91CD\u5F00\u3002",
+  btn_start_practice: "\u5F00\u59CB\u7EC3\u4E60",
+  btn_quick_restart: "\u5FEB\u901F\u91CD\u5F00 (~)",
+  song_preview_play_aria: "\u8BD5\u542C\u6B4C\u66F2\u9AD8\u6F6E\u7247\u6BB5",
+  song_preview_stop_aria: "\u505C\u6B62\u8BD5\u542C",
+  song_preview_playing: "\u8BD5\u542C\u4E2D",
+  hud_solo_badge: "\u4E00\u822C\u7EC3\u4E60",
+  hud_solo_autoplay: "AI \u793A\u8303",
+  hud_solo_replay: "\u7EC3\u4E60\u56DE\u653E",
+  hud_solo_countdown_hint: "\u56DB\u8F68\uFF1A{lanes}   \xB7   \u5FEB\u901F\u91CD\u5F00\uFF1A{restart}",
+  hud_solo_accuracy: "\u51C6\u786E\u7387",
+  hud_solo_combo: "\u8FDE\u51FB / \u6700\u5927",
+  hud_solo_pb: "\u4E2A\u4EBA\u6700\u4F73",
+  hud_solo_first_run: "\u9996\u6B21\u6311\u6218",
+  hud_solo_ex: "EX \u7CBE\u51C6\u7387",
+  hud_solo_mean: "\u5E73\u5747\u8BEF\u5DEE",
+  hud_solo_ur: "\u4E0D\u7A33\u5B9A\u7387 UR",
+  hud_solo_nps: "\u5B9E\u65F6\u5BC6\u5EA6 NPS",
+  hud_solo_controls: "\u64CD\u4F5C\u63D0\u793A",
+  res_solo_complete: "\u7EC3\u4E60\u5B8C\u6210",
+  res_solo_autoplay: "AI \u793A\u8303\u5B8C\u6210",
+  res_solo_replay: "\u56DE\u653E\u7ED3\u675F",
+  res_solo_new_best: "\u5237\u65B0\u4E2A\u4EBA\u6700\u4F73\uFF01",
+  res_solo_pb_delta: "\u8F83 PB {delta}\uFF08\u539F {pb}%\uFF09",
+  res_solo_first_pb: "\u5DF2\u8BB0\u5F55\u9996\u6B21\u4E2A\u4EBA\u6700\u4F73",
+  res_solo_not_saved: "\u793A\u8303\uFF0F\u56DE\u653E\u6A21\u5F0F \u2014 \u4E0D\u8986\u76D6 PB",
+  res_solo_sub: "{song}  \xB7  \u2605 {stars} {diff}  \xB7  OD {od}  \xB7  {rate}\xD7 ({bpm} BPM)",
+  res_lamp_AP: "ALL PERFECT",
+  res_lamp_FC: "FULL COMBO",
+  res_lamp_CLEAR: "CLEAR",
+  res_solo_perf_title: "\u6F14\u594F\u8BC4\u7EA7\u4E0E\u5224\u5B9A\u5206\u5E03",
+  res_solo_hist_title: "\u6253\u51FB\u8BEF\u5DEE\u76F4\u65B9\u56FE\uFF08Hit Error\uFF09",
+  res_hist_early: "\u504F\u65E9 EARLY",
+  res_hist_late: "\u504F\u665A LATE",
+  res_hist_mean_prefix: "\u5747\u503C",
+  res_hist_no_data: "\u6682\u65E0\u6709\u6548\u6572\u51FB\u6837\u672C\u3002",
+  res_hist_caption: "\u5E73\u5747\u8BEF\u5DEE {mean}\u3001UR {ur}\u3001\u504F\u65E9 {early}% / \u504F\u665A {late}%\uFF08\u5171 {n} \u6B21\u547D\u4E2D\uFF09\u3002",
+  res_hist_stat_mean: "\u5E73\u5747\u8BEF\u5DEE",
+  res_hist_stat_ur: "\u4E0D\u7A33\u5B9A\u7387 (UR)",
+  res_hist_stat_split: "\u504F\u65E9 / \u504F\u665A\u6BD4\u4F8B",
+  res_hist_suggest_btn: "\u5E94\u7528\u5EFA\u8BAE\u504F\u79FB\uFF08{cur} \u2192 {next}\uFF09",
+  res_hist_suggest_applied: "\u8F93\u5165\u5EF6\u8FDF\u5DF2\u66F4\u65B0\u4E3A {next}\uFF01",
+  res_hist_open_calib: "\u6253\u5F00\u5EF6\u8FDF\u6821\u51C6\u7A97\u53E3",
+  btn_retry_practice: "\u518D\u6B21\u7EC3\u4E60",
+  btn_back_practice: "\u8FD4\u56DE\u7EC3\u4E60\u9009\u66F2"
 };
 var MESSAGES = {
   en: EN,
@@ -7811,6 +8267,7 @@ var SCREEN_DEPTH = {
   multiplayer: 2,
   singleplayer: 2,
   settings: 2,
+  practice: 3,
   lobby: 3,
   match: 4,
   results: 5
@@ -7820,6 +8277,7 @@ var STAGGER_SELECTORS = {
   menu: ".tree-header, .l3-blade",
   multiplayer: ".tree-header, .tree-notice, .l3-runway",
   singleplayer: ".tree-header, .l3-blade",
+  practice: ".tree-header, .practice-grid > .f1-panel",
   lobby: ".tree-header, .lobby-grid > .f1-panel",
   settings: ".tree-header, .settings-nav, .settings-body",
   match: ".match-toolbar, #battle-canvas",
@@ -7885,7 +8343,7 @@ function focusPrimaryHeading(screenEl) {
   } catch {
   }
 }
-function transitionBetweenScreens(prevId, nextId, screenEls2, animate, onMidpointSwap) {
+function transitionBetweenScreens(prevId, nextId, screenEls2, animate, onMidpointSwap, transitionStyle = "auto") {
   const seq = ++navSeq;
   resetTxOverlays();
   for (const [id, el] of Object.entries(screenEls2)) {
@@ -7898,7 +8356,7 @@ function transitionBetweenScreens(prevId, nextId, screenEls2, animate, onMidpoin
   const prevEl = screenEls2[prevId];
   const nextEl = screenEls2[nextId];
   nextEl.classList.remove("hidden");
-  const useT4BattleShutter = nextId === "match";
+  const useT4BattleShutter = transitionStyle === "shutter" || transitionStyle === "auto" && nextId === "match";
   const blade = document.getElementById("page-tx-blade");
   const shL = document.getElementById("page-tx-shutter-l");
   const shR = document.getElementById("page-tx-shutter-r");
@@ -8958,6 +9416,156 @@ var DebugPanel = class {
   }
 };
 
+// src/web/error_histogram.ts
+var C3 = MASTER_THEME_TOKENS.colors;
+var FONT_MONO2 = MASTER_THEME_TOKENS.fontMono;
+var TIER_BAR_COLORS = {
+  purePerfect: "#38bdf8",
+  perfect: "#fbbf24",
+  great: "#4ade80",
+  good: "#60a5fa",
+  meh: "#c084fc",
+  miss: "#ff3355"
+};
+function drawHitErrorHistogram(canvas, hitErrorsMs, timing, labels = {
+  early: "EARLY",
+  late: "LATE",
+  noData: "No timing samples recorded.",
+  meanPrefix: "MEAN"
+}) {
+  const summary = computeErrorHistogram(hitErrorsMs, timing, 5);
+  const rect = canvas.getBoundingClientRect();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.max(280, Math.floor(rect.width || 440));
+  const h = Math.max(150, Math.floor(rect.height || 184));
+  if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return summary;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#090d14";
+  ctx.fillRect(0, 0, w, h);
+  const padL = 16;
+  const padR = 16;
+  const padT = 24;
+  const padB = 30;
+  const plotW = Math.max(40, w - padL - padR);
+  const plotH = Math.max(40, h - padT - padB);
+  const baseY = padT + plotH;
+  const centerX = padL + plotW / 2;
+  const rangeMs = summary.rangeMs;
+  const msToX = (ms) => {
+    const norm = (ms + rangeMs) / (rangeMs * 2);
+    return padL + Math.max(0, Math.min(1, norm)) * plotW;
+  };
+  const zones = [
+    {
+      ms: timing.mehMs,
+      color: "rgba(192, 132, 252, 0.05)"
+    },
+    {
+      ms: timing.goodMs,
+      color: "rgba(96, 165, 250, 0.06)"
+    },
+    {
+      ms: timing.greatMs,
+      color: "rgba(74, 222, 128, 0.07)"
+    },
+    {
+      ms: timing.perfectMs,
+      color: "rgba(251, 191, 36, 0.08)"
+    },
+    {
+      ms: timing.purePerfectMs,
+      color: "rgba(56, 189, 248, 0.12)"
+    }
+  ];
+  for (const z of zones) {
+    const x0 = msToX(-z.ms);
+    const x1 = msToX(z.ms);
+    ctx.fillStyle = z.color;
+    ctx.fillRect(x0, padT, x1 - x0, plotH);
+  }
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(padL, baseY);
+  ctx.lineTo(padL + plotW, baseY);
+  ctx.moveTo(padL, padT + plotH * 0.5);
+  ctx.lineTo(padL + plotW, padT + plotH * 0.5);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(248, 250, 252, 0.42)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(centerX, padT - 4);
+  ctx.lineTo(centerX, baseY + 4);
+  ctx.stroke();
+  ctx.font = `700 10px ${FONT_MONO2}`;
+  ctx.fillStyle = "#38bdf8";
+  ctx.textAlign = "left";
+  ctx.fillText(`\u25C0 ${labels.early}`, padL, 14);
+  ctx.fillStyle = "#fb923c";
+  ctx.textAlign = "right";
+  ctx.fillText(`${labels.late} \u25B6`, padL + plotW, 14);
+  if (summary.sampleCount === 0 || summary.maxCount === 0) {
+    ctx.textAlign = "center";
+    ctx.font = `600 12px ${FONT_MONO2}`;
+    ctx.fillStyle = C3.muted;
+    ctx.fillText(labels.noData, centerX, padT + plotH * 0.52);
+  } else {
+    const binCount = summary.bins.length;
+    const slotW = plotW / binCount;
+    const barW = Math.max(2, slotW - 1.2);
+    for (let i = 0; i < binCount; i++) {
+      const bin = summary.bins[i];
+      if (bin.count === 0) continue;
+      const barH = Math.max(3, bin.count / summary.maxCount * (plotH - 8));
+      const bx = padL + i * slotW + (slotW - barW) / 2;
+      const by = baseY - barH;
+      ctx.fillStyle = TIER_BAR_COLORS[bin.tier];
+      ctx.fillRect(bx, by, barW, barH);
+    }
+    const meanX = msToX(summary.meanMs);
+    ctx.save();
+    ctx.strokeStyle = C3.volt;
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([
+      4,
+      3
+    ]);
+    ctx.beginPath();
+    ctx.moveTo(meanX, padT - 2);
+    ctx.lineTo(meanX, baseY);
+    ctx.stroke();
+    ctx.restore();
+    const sign = summary.meanMs >= 0 ? "+" : "";
+    const meanTag = `${labels.meanPrefix} ${sign}${summary.meanMs.toFixed(1)}ms`;
+    ctx.font = `800 10px ${FONT_MONO2}`;
+    ctx.fillStyle = C3.volt;
+    ctx.textAlign = "center";
+    const clampedTagX = Math.max(padL + 46, Math.min(padL + plotW - 46, meanX));
+    ctx.fillText(meanTag, clampedTagX, 14);
+  }
+  const tickStep = rangeMs >= 140 ? 50 : 25;
+  ctx.font = `700 10px ${FONT_MONO2}`;
+  ctx.fillStyle = C3.muted;
+  ctx.textAlign = "center";
+  ctx.fillText("0ms", centerX, h - 10);
+  for (let ms = tickStep; ms <= rangeMs; ms += tickStep) {
+    const lx = msToX(-ms);
+    const rx = msToX(ms);
+    if (lx > padL + 14) {
+      ctx.fillText(`-${ms}`, lx, h - 10);
+    }
+    if (rx < padL + plotW - 14) {
+      ctx.fillText(`+${ms}`, rx, h - 10);
+    }
+  }
+  return summary;
+}
+
 // src/web/input_manager.ts
 var InputManager = class {
   callbacks;
@@ -8995,6 +9603,11 @@ var InputManager = class {
       if (e.code === this.fireKeyCode) {
         e.preventDefault();
         this.callbacks.onFire(e.timeStamp);
+        return;
+      }
+      if (e.code === "Backquote" && this.callbacks.onQuickRestart && this.keyToLane[e.code] === void 0 && this.fireKeyCode !== e.code) {
+        e.preventDefault();
+        this.callbacks.onQuickRestart();
       }
     };
     this.handleKeyUp = (e) => {
@@ -9828,9 +10441,9 @@ var HitEffectsManager = class {
 };
 
 // src/web/renderer.ts
-var C3 = MASTER_THEME_TOKENS.colors;
+var C4 = MASTER_THEME_TOKENS.colors;
 var FONT_UI = MASTER_THEME_TOKENS.fontUi;
-var FONT_MONO2 = MASTER_THEME_TOKENS.fontMono;
+var FONT_MONO3 = MASTER_THEME_TOKENS.fontMono;
 var JUDGEMENT_LABELS = {
   purePerfect: {
     text: "PURE PERFECT",
@@ -9901,6 +10514,16 @@ var BattleRenderer = class {
     const tuning = opts.visualTuning ?? DEFAULT_VISUAL_TUNING;
     const p0 = snapshot.players[0];
     const p1 = snapshot.players[1];
+    if (snapshot.mode === "solo") {
+      drawSoloStudioBackdrop(this.ctx, this.width, this.height, {
+        gradIntensity: tuning.factionGradIntensity,
+        timeMs: Math.max(0, snapshot.timeMs),
+        topBarH: MASTER_THEME_TOKENS.arenaV3.topBarH,
+        backgroundImage: opts.backgroundImage
+      });
+      this.renderSoloStudioArena(snapshot, opts, tuning);
+      return;
+    }
     drawFactionStageBackdrop(this.ctx, this.width, this.height, {
       playerSide: tuning.playerSide,
       gradIntensity: tuning.factionGradIntensity,
@@ -9915,6 +10538,355 @@ var BattleRenderer = class {
     } else {
       this.renderV3ClashArena(snapshot, opts, tuning);
     }
+  }
+  // ===========================================================================
+  // SOLO PRACTICE STUDIO ARENA (CENTERED ENLARGED 4K HIGHWAY + TELEMETRY)
+  // ===========================================================================
+  renderSoloStudioArena(snapshot, opts, tuning) {
+    const ctx = this.ctx;
+    const w = this.width;
+    const h = this.height;
+    const p0 = snapshot.players[0];
+    const rate = snapshot.playbackRate ?? 1;
+    const topH = MASTER_THEME_TOKENS.arenaV3.topBarH;
+    const chamfer = resolveChamferMetrics(tuning.chamferPreset);
+    this.drawSoloTopBar(snapshot, w, topH, rate, opts);
+    const playTop = topH + 14;
+    const playH = Math.max(240, h - playTop - 22);
+    const highwayW = Math.min(380, Math.max(240, Math.floor(w * 0.34)));
+    const highwayX = Math.floor((w - highwayW) / 2);
+    this.drawHighway(p0, highwayX, playTop, highwayW, playH, snapshot, opts, tuning, {
+      isPrimary: true,
+      isMini: false,
+      factionCol: C4.blue1P
+    });
+    const gap = 20;
+    const outerMargin = 18;
+    const leftAvail = highwayX - gap - outerMargin;
+    const panelW = Math.min(270, leftAvail);
+    if (panelW >= 180) {
+      const leftX = highwayX - gap - panelW;
+      const rightX = highwayX + highwayW + gap;
+      this.drawSoloLeftPanel(p0, leftX, playTop, panelW, Math.min(playH, 420), opts, chamfer.panelCutPx);
+      this.drawSoloRightPanel(p0, rightX, playTop, panelW, Math.min(playH, 380), rate, opts, chamfer.panelCutPx);
+    } else {
+      const grade = computeSoloGrade(p0.score);
+      const gradeCol = getSoloGradeColor(grade);
+      ctx.save();
+      ctx.fillStyle = "rgba(13, 19, 29, 0.84)";
+      ctx.fillRect(highwayX, playTop + 6, highwayW, 28);
+      ctx.font = `900 13px ${FONT_MONO3}`;
+      ctx.fillStyle = gradeCol;
+      ctx.textAlign = "left";
+      ctx.fillText(grade, highwayX + 10, playTop + 24);
+      ctx.fillStyle = C4.text;
+      ctx.textAlign = "right";
+      ctx.fillText(`${p0.score.chartScore.toFixed(2)}%`, highwayX + highwayW - 10, playTop + 24);
+      ctx.restore();
+    }
+    if (snapshot.timeMs < 0) {
+      this.drawSoloCountdownOverlay(snapshot, highwayX, playTop, highwayW, playH, rate, opts);
+    }
+  }
+  drawSoloTopBar(snapshot, w, topH, rate, opts) {
+    const ctx = this.ctx;
+    const song = snapshot.song;
+    const effBpm = Math.round(song.bpm * rate * 10) / 10;
+    ctx.save();
+    ctx.fillStyle = "rgba(10, 14, 21, 0.94)";
+    ctx.fillRect(0, 0, w, topH);
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.32)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, topH);
+    ctx.lineTo(w, topH);
+    ctx.stroke();
+    const badgeText = opts.isReplay ? t(opts.locale, "hud_solo_replay") : snapshot.players[0].isBot ? t(opts.locale, "hud_solo_autoplay") : t(opts.locale, "hud_solo_badge");
+    const badgeColor = opts.isReplay || snapshot.players[0].isBot ? C4.blue1P : C4.volt;
+    ctx.font = `900 10px ${FONT_MONO3}`;
+    const badgeW = Math.max(82, ctx.measureText(badgeText).width + 16);
+    ctx.fillStyle = badgeColor;
+    ctx.fillRect(16, 12, badgeW, 18);
+    ctx.fillStyle = C4.bg;
+    ctx.textAlign = "center";
+    ctx.fillText(badgeText, 16 + badgeW / 2, 24.5);
+    const titleX = 16 + badgeW + 10;
+    const centerBarW = Math.min(260, Math.max(140, w * 0.24));
+    const maxTitleW = Math.max(80, w / 2 - centerBarW / 2 - titleX - 14);
+    ctx.textAlign = "left";
+    ctx.font = `800 14px ${FONT_UI}`;
+    ctx.fillStyle = C4.text;
+    let displayTitle = song.title;
+    while (displayTitle.length > 6 && ctx.measureText(displayTitle).width > maxTitleW) {
+      displayTitle = `${displayTitle.slice(0, -2)}\u2026`;
+    }
+    ctx.fillText(displayTitle, titleX, 24);
+    ctx.font = `700 11px ${FONT_MONO3}`;
+    ctx.fillStyle = song.accentColor || C4.blue1P;
+    const od = (song.overallDifficulty ?? 8).toFixed(1);
+    ctx.fillText(`\u2605 ${song.starRating.toFixed(2)} ${song.difficulty} \xB7 OD ${od}`, 16, 45);
+    const progress = Math.max(0, Math.min(1, snapshot.timeMs / Math.max(1, snapshot.durationMs)));
+    const barX = Math.floor((w - centerBarW) / 2);
+    const barY = 16;
+    ctx.fillStyle = "rgba(26, 35, 51, 0.9)";
+    ctx.fillRect(barX, barY, centerBarW, 7);
+    ctx.fillStyle = C4.volt;
+    ctx.fillRect(barX, barY, centerBarW * progress, 7);
+    const realElapsedSec = Math.max(0, snapshot.timeMs / rate / 1e3);
+    const realTotalSec = Math.max(0, snapshot.durationMs / rate / 1e3);
+    const fmt = (sec) => {
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    };
+    ctx.font = `700 11px ${FONT_MONO3}`;
+    ctx.fillStyle = C4.muted;
+    ctx.textAlign = "center";
+    ctx.fillText(`${fmt(realElapsedSec)} / ${fmt(realTotalSec)}`, w / 2, 43);
+    const rateChanged = Math.abs(rate - 1) > 5e-3;
+    const rateLabel = `${rate.toFixed(2)}\xD7 \xB7 ${effBpm} BPM`;
+    ctx.font = `800 12px ${FONT_MONO3}`;
+    const pillW = ctx.measureText(rateLabel).width + 20;
+    const pillX = w - 16 - pillW;
+    ctx.fillStyle = rateChanged ? "rgba(212, 255, 51, 0.16)" : "rgba(56, 189, 248, 0.12)";
+    ctx.fillRect(pillX, 14, pillW, 28);
+    ctx.strokeStyle = rateChanged ? C4.volt : "rgba(56, 189, 248, 0.45)";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(pillX, 14, pillW, 28);
+    ctx.fillStyle = rateChanged ? C4.volt : C4.blue1P;
+    ctx.textAlign = "center";
+    ctx.fillText(rateLabel, pillX + pillW / 2, 32);
+    ctx.restore();
+  }
+  drawSoloLeftPanel(p, x, y, w, h, opts, cutPx) {
+    const ctx = this.ctx;
+    const s = p.score;
+    const grade = computeSoloGrade(s);
+    const lamp = computeSoloClearLamp(s);
+    const gradeCol = getSoloGradeColor(grade);
+    drawF1ArmorFrame(ctx, x, y, w, h, {
+      fill: "rgba(13, 19, 29, 0.88)",
+      border: "rgba(56, 189, 248, 0.42)",
+      accent: C4.blue1P,
+      cutPx,
+      lineWidth: 1.4,
+      reticles: true
+    });
+    ctx.save();
+    const pad = 16;
+    ctx.font = `800 10px ${FONT_MONO3}`;
+    ctx.fillStyle = C4.muted;
+    ctx.textAlign = "left";
+    ctx.fillText(t(opts.locale, "hud_solo_accuracy"), x + pad, y + 26);
+    ctx.font = `900 28px ${FONT_MONO3}`;
+    ctx.fillStyle = C4.text;
+    ctx.fillText(`${s.chartScore.toFixed(2)}%`, x + pad, y + 58);
+    ctx.font = `900 36px ${FONT_MONO3}`;
+    ctx.fillStyle = gradeCol;
+    ctx.textAlign = "right";
+    ctx.fillText(grade, x + w - pad, y + 58);
+    const lampColor = lamp === "AP" ? C4.volt : lamp === "FC" ? C4.blue1P : C4.muted;
+    const lampText = t(opts.locale, `res_lamp_${lamp}`);
+    ctx.font = `800 10px ${FONT_MONO3}`;
+    ctx.fillStyle = lampColor;
+    ctx.textAlign = "left";
+    ctx.fillText(lampText, x + pad, y + 78);
+    ctx.fillStyle = C4.muted;
+    ctx.textAlign = "right";
+    ctx.fillText(`${t(opts.locale, "hud_solo_combo")}: ${p.chartCombo} / ${p.telemetry.maxChartCombo}`, x + w - pad, y + 78);
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.18)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + pad, y + 92);
+    ctx.lineTo(x + w - pad, y + 92);
+    ctx.stroke();
+    const pureCount = s.originalPurePerfect;
+    const perfCount = Math.max(0, s.originalPerfect - s.originalPurePerfect);
+    const totalJudged = Math.max(1, s.originalJudged);
+    const rows = [
+      {
+        label: "PURE PERFECT",
+        count: pureCount,
+        color: "#38bdf8"
+      },
+      {
+        label: "PERFECT",
+        count: perfCount,
+        color: "#fbbf24"
+      },
+      {
+        label: "GREAT",
+        count: s.originalGreat,
+        color: "#4ade80"
+      },
+      {
+        label: "GOOD",
+        count: s.originalGood,
+        color: "#60a5fa"
+      },
+      {
+        label: "BAD",
+        count: s.originalMeh,
+        color: "#c084fc"
+      },
+      {
+        label: "MISS",
+        count: s.originalMiss,
+        color: "#ff3355"
+      }
+    ];
+    const rowStartY = y + 112;
+    const rowStep = Math.min(48, Math.floor((h - 126) / rows.length));
+    const innerW = w - pad * 2;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const ry = rowStartY + i * rowStep;
+      ctx.font = `800 10px ${FONT_MONO3}`;
+      ctx.fillStyle = r.color;
+      ctx.textAlign = "left";
+      ctx.fillText(r.label, x + pad, ry);
+      ctx.font = `800 13px ${FONT_MONO3}`;
+      ctx.fillStyle = C4.text;
+      ctx.textAlign = "right";
+      ctx.fillText(String(r.count), x + w - pad, ry);
+      const barY = ry + 7;
+      ctx.fillStyle = "rgba(11, 16, 24, 0.9)";
+      ctx.fillRect(x + pad, barY, innerW, 5);
+      if (r.count > 0) {
+        ctx.fillStyle = r.color;
+        ctx.fillRect(x + pad, barY, Math.max(3, innerW * (r.count / totalJudged)), 5);
+      }
+    }
+    ctx.restore();
+  }
+  drawSoloRightPanel(p, x, y, w, h, rate, opts, cutPx) {
+    const ctx = this.ctx;
+    const s = p.score;
+    const pb = opts.soloBestRecord ?? null;
+    drawF1ArmorFrame(ctx, x, y, w, h, {
+      fill: "rgba(13, 19, 29, 0.88)",
+      border: "rgba(212, 255, 51, 0.34)",
+      accent: C4.volt,
+      cutPx,
+      lineWidth: 1.4,
+      reticles: true
+    });
+    ctx.save();
+    const pad = 16;
+    const innerW = w - pad * 2;
+    ctx.font = `800 10px ${FONT_MONO3}`;
+    ctx.fillStyle = C4.volt;
+    ctx.textAlign = "left";
+    ctx.fillText(t(opts.locale, "hud_solo_pb"), x + pad, y + 26);
+    ctx.fillStyle = "rgba(11, 16, 24, 0.86)";
+    ctx.fillRect(x + pad, y + 36, innerW, 58);
+    if (pb) {
+      const pbCol = getSoloGradeColor(pb.grade);
+      ctx.font = `900 24px ${FONT_MONO3}`;
+      ctx.fillStyle = pbCol;
+      ctx.textAlign = "left";
+      ctx.fillText(pb.grade, x + pad + 10, y + 68);
+      ctx.font = `800 16px ${FONT_MONO3}`;
+      ctx.fillStyle = C4.text;
+      ctx.textAlign = "right";
+      ctx.fillText(`${pb.accuracy.toFixed(2)}%`, x + w - pad - 10, y + 60);
+      const delta = s.chartScore - pb.accuracy;
+      const deltaStr = `${delta >= 0 ? "+" : ""}${delta.toFixed(2)}%`;
+      ctx.font = `700 11px ${FONT_MONO3}`;
+      ctx.fillStyle = delta >= 0 ? "#4ade80" : "#ff3355";
+      ctx.fillText(`${deltaStr} \xB7 ${pb.clearLamp}`, x + w - pad - 10, y + 81);
+    } else {
+      ctx.font = `800 13px ${FONT_MONO3}`;
+      ctx.fillStyle = C4.muted;
+      ctx.textAlign = "center";
+      ctx.fillText(t(opts.locale, "hud_solo_first_run"), x + w / 2, y + 70);
+    }
+    const sign = s.meanSignedErrorMs >= 0 ? "+" : "";
+    const effNps = (p.localOriginalNPS * rate).toFixed(1);
+    const stats = [
+      {
+        label: t(opts.locale, "hud_solo_ex"),
+        value: `${s.exPrecision.toFixed(1)}%`,
+        color: C4.blue1P
+      },
+      {
+        label: t(opts.locale, "hud_solo_mean"),
+        value: s.originalJudged === 0 ? "-- ms" : `${sign}${s.meanSignedErrorMs.toFixed(1)} ms`,
+        color: C4.text
+      },
+      {
+        label: t(opts.locale, "hud_solo_ur"),
+        value: s.originalJudged === 0 ? "--" : s.unstableRate.toFixed(1),
+        color: C4.volt
+      },
+      {
+        label: t(opts.locale, "hud_solo_nps"),
+        value: `${effNps} NPS`,
+        color: C4.text
+      }
+    ];
+    let curY = y + 114;
+    for (const st of stats) {
+      ctx.fillStyle = "rgba(11, 16, 24, 0.72)";
+      ctx.fillRect(x + pad, curY, innerW, 34);
+      ctx.font = `700 10px ${FONT_MONO3}`;
+      ctx.fillStyle = C4.muted;
+      ctx.textAlign = "left";
+      ctx.fillText(st.label, x + pad + 10, curY + 21);
+      ctx.font = `800 13px ${FONT_MONO3}`;
+      ctx.fillStyle = st.color;
+      ctx.textAlign = "right";
+      ctx.fillText(st.value, x + w - pad - 10, curY + 21);
+      curY += 42;
+    }
+    if (curY + 46 <= y + h) {
+      ctx.font = `800 10px ${FONT_MONO3}`;
+      ctx.fillStyle = C4.muted;
+      ctx.textAlign = "left";
+      ctx.fillText(t(opts.locale, "hud_solo_controls"), x + pad, curY + 12);
+      const lanes = (opts.keyLabels ?? [
+        "D",
+        "F",
+        "J",
+        "K"
+      ]).join(" \xB7 ");
+      const restartKey = opts.quickRestartKeyLabel ?? "~";
+      ctx.font = `700 11px ${FONT_MONO3}`;
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillText(`4K: ${lanes}`, x + pad, curY + 30);
+      ctx.fillText(`RESTART: ${restartKey}   \xB7   PAUSE: ESC`, x + pad, curY + 47);
+    }
+    ctx.restore();
+  }
+  drawSoloCountdownOverlay(snapshot, highwayX, playTop, highwayW, playH, rate, opts) {
+    const ctx = this.ctx;
+    const realRemSec = Math.ceil(Math.abs(snapshot.timeMs / rate) / 1e3);
+    const effBpm = Math.round(snapshot.song.bpm * rate * 10) / 10;
+    ctx.save();
+    ctx.fillStyle = "rgba(8, 11, 15, 0.62)";
+    ctx.fillRect(highwayX, playTop, highwayW, playH);
+    ctx.textAlign = "center";
+    ctx.font = `800 16px ${FONT_UI}`;
+    ctx.fillStyle = C4.text;
+    ctx.fillText(`${snapshot.song.title} \u2014 ${effBpm} BPM`, highwayX + highwayW / 2, playTop + playH * 0.28);
+    ctx.font = `700 11px ${FONT_MONO3}`;
+    ctx.fillStyle = C4.volt;
+    ctx.fillText(`${t(opts.locale, "hud_solo_badge")} \xB7 ${rate.toFixed(2)}\xD7`, highwayX + highwayW / 2, playTop + playH * 0.34);
+    ctx.font = `900 58px ${FONT_MONO3}`;
+    ctx.fillStyle = C4.blue1P;
+    ctx.fillText(realRemSec > 0 ? String(realRemSec) : "GO!", highwayX + highwayW / 2, playTop + playH * 0.48);
+    ctx.font = `700 12px ${FONT_MONO3}`;
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillText(t(opts.locale, "hud_solo_countdown_hint", {
+      lanes: (opts.keyLabels ?? [
+        "D",
+        "F",
+        "J",
+        "K"
+      ]).join("  "),
+      restart: opts.quickRestartKeyLabel ?? "~"
+    }), highwayX + highwayW / 2, playTop + playH * 0.56);
+    ctx.restore();
   }
   // ===========================================================================
   // MASTER DEFAULT: V3 BROADCAST CENTRAL CLASH TOWER (LEFT 1P BLUE vs RIGHT 2P RED)
@@ -9960,24 +10932,24 @@ var BattleRenderer = class {
     const rCrestY = crestY + kin1.offsetY;
     ctx.save();
     ctx.translate(shake.x, shake.y);
-    this.drawFactionCrest(lx, lCrestY, leftW, crestH, `1P \xB7 ${p0.label.toUpperCase()}`, isLeftYou && interactiveYou, C3.blue1P, Math.round(chamfer.panelCutPx * 0.6));
-    this.drawFactionCrest(rx, rCrestY, rightW, crestH, `2P \xB7 ${p1.label.toUpperCase()}`, !isLeftYou && interactiveYou, C3.red2P, Math.round(chamfer.panelCutPx * 0.6));
+    this.drawFactionCrest(lx, lCrestY, leftW, crestH, `1P \xB7 ${p0.label.toUpperCase()}`, isLeftYou && interactiveYou, C4.blue1P, Math.round(chamfer.panelCutPx * 0.6));
+    this.drawFactionCrest(rx, rCrestY, rightW, crestH, `2P \xB7 ${p1.label.toUpperCase()}`, !isLeftYou && interactiveYou, C4.red2P, Math.round(chamfer.panelCutPx * 0.6));
     this.drawHighway(p0, lx, lyTop, leftW, playH, snapshot, opts, tuning, {
       isPrimary: isLeftYou,
       isMini: !isLeftYou && leftW < 195,
-      factionCol: C3.blue1P
+      factionCol: C4.blue1P
     });
     this.drawHighway(p1, rx, ryTop, rightW, playH, snapshot, opts, tuning, {
       isPrimary: !isLeftYou,
       isMini: isLeftYou && rightW < 195,
-      factionCol: C3.red2P
+      factionCol: C4.red2P
     });
     if (kin0.wallFlashAlpha > 0.02) {
       ctx.save();
       ctx.globalAlpha = kin0.wallFlashAlpha * 0.9;
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(lx + leftW - 3, lyTop, 5, playH);
-      ctx.fillStyle = C3.red2P;
+      ctx.fillStyle = C4.red2P;
       ctx.globalAlpha = kin0.wallFlashAlpha * 0.35;
       ctx.fillRect(lx + leftW - 18, lyTop, 18, playH);
       ctx.restore();
@@ -9987,14 +10959,14 @@ var BattleRenderer = class {
       ctx.globalAlpha = kin1.wallFlashAlpha * 0.9;
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(rx - 2, ryTop, 5, playH);
-      ctx.fillStyle = C3.blue1P;
+      ctx.fillStyle = C4.blue1P;
       ctx.globalAlpha = kin1.wallFlashAlpha * 0.35;
       ctx.fillRect(rx, ryTop, 18, playH);
       ctx.restore();
     }
     drawF1ArmorFrame(ctx, towerX, crestY, towerW, crestH + 6 + playH, {
-      accent: shake.clashFlash > 0.15 ? "#ffffff" : C3.volt,
-      border: shake.clashFlash > 0.15 ? C3.volt : C3.voltBorder,
+      accent: shake.clashFlash > 0.15 ? "#ffffff" : C4.volt,
+      border: shake.clashFlash > 0.15 ? C4.volt : C4.voltBorder,
       fill: "rgba(13, 19, 29, 0.94)",
       cutPx: chamfer.panelCutPx,
       lineWidth: shake.clashFlash > 0.15 ? 2.4 : 1.5
@@ -10002,19 +10974,19 @@ var BattleRenderer = class {
     const tTop = crestY + 12;
     const youDelta = you.score.matchScore - opp.score.matchScore;
     ctx.textAlign = "center";
-    ctx.font = `700 9px ${FONT_MONO2}`;
-    ctx.fillStyle = C3.muted;
+    ctx.font = `700 9px ${FONT_MONO3}`;
+    ctx.fillStyle = C4.muted;
     ctx.fillText(t(opts.locale, "hud_score_delta"), w / 2, tTop + 8);
-    ctx.font = `900 18px ${FONT_MONO2}`;
-    ctx.fillStyle = youDelta >= 0 ? C3.volt : C3.red2P;
+    ctx.font = `900 18px ${FONT_MONO3}`;
+    ctx.fillStyle = youDelta >= 0 ? C4.volt : C4.red2P;
     ctx.fillText(`${youDelta >= 0 ? "+" : ""}${youDelta.toFixed(2)}%`, w / 2, tTop + 29);
     const tugX = towerX + 14;
     const tugW = towerW - 28;
     const tugY = tTop + 37;
     const p0Share = Math.max(0.16, Math.min(0.84, 0.5 + (p0.score.matchScore - p1.score.matchScore) * 0.08));
-    ctx.fillStyle = C3.blue1P;
+    ctx.fillStyle = C4.blue1P;
     ctx.fillRect(tugX, tugY, Math.max(2, tugW * p0Share - 1), 5);
-    ctx.fillStyle = C3.red2P;
+    ctx.fillStyle = C4.red2P;
     ctx.fillRect(tugX + tugW * p0Share + 1, tugY, Math.max(2, tugW * (1 - p0Share) - 1), 5);
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(tugX + tugW * p0Share - 1, tugY - 2, 2, 9);
@@ -10038,13 +11010,13 @@ var BattleRenderer = class {
       }
       ctx.fillStyle = popScale > 1.08 ? "rgba(255, 255, 255, 0.28)" : amt > 0 ? flash ? "rgba(239, 68, 68, 0.45)" : urgent ? "rgba(220, 38, 38, 0.34)" : "rgba(255, 122, 26, 0.22)" : "rgba(30, 41, 59, 0.45)";
       ctx.fillRect(bx, inY, colW, 28);
-      ctx.fillStyle = popScale > 1.08 ? C3.volt : amt > 0 ? urgent ? C3.red2P : C3.junk : C3.muted;
+      ctx.fillStyle = popScale > 1.08 ? C4.volt : amt > 0 ? urgent ? C4.red2P : C4.junk : C4.muted;
       ctx.fillRect(bx, inY, colW, 2);
-      ctx.font = `800 10px ${FONT_MONO2}`;
+      ctx.font = `800 10px ${FONT_MONO3}`;
       ctx.textAlign = "center";
       ctx.fillText(`IN ${amt}`, bx + colW / 2, inY + 14);
-      ctx.font = `600 8.5px ${FONT_MONO2}`;
-      ctx.fillStyle = amt > 0 ? "#fef3c7" : C3.muted;
+      ctx.font = `600 8.5px ${FONT_MONO3}`;
+      ctx.fillStyle = amt > 0 ? "#fef3c7" : C4.muted;
       ctx.fillText(amt > 0 ? `${(remMs / 1e3).toFixed(1)}s` : pObj.activeJunkCount > 0 ? `${pObj.activeJunkCount} JUNK` : "CLEAR", bx + colW / 2, inY + 24);
       ctx.restore();
     };
@@ -10053,40 +11025,40 @@ var BattleRenderer = class {
     const gTop = inY + 38;
     const gBot = playTop + playH - 66;
     const gH = Math.max(84, gBot - gTop);
-    drawF1SlantedGaugeCells(ctx, c1X, gTop, colW, gH, p0.attackBank, p0.maxBank, C3.blue1P, 1, chamfer.cutScale);
-    drawF1SlantedGaugeCells(ctx, c2X, gTop, colW, gH, p1.attackBank, p1.maxBank, C3.red2P, -1, chamfer.cutScale);
+    drawF1SlantedGaugeCells(ctx, c1X, gTop, colW, gH, p0.attackBank, p0.maxBank, C4.blue1P, 1, chamfer.cutScale);
+    drawF1SlantedGaugeCells(ctx, c2X, gTop, colW, gH, p1.attackBank, p1.maxBank, C4.red2P, -1, chamfer.cutScale);
     const chY = gBot + 5;
     ctx.fillStyle = "#1e293b";
     ctx.fillRect(c1X, chY, colW, 4);
     ctx.fillRect(c2X, chY, colW, 4);
     if (p0.attackCharge > 0) {
-      ctx.fillStyle = C3.blue1P;
+      ctx.fillStyle = C4.blue1P;
       ctx.fillRect(c1X, chY, Math.max(3, colW * p0.attackCharge), 4);
     }
     if (p1.attackCharge > 0) {
-      ctx.fillStyle = C3.red2P;
+      ctx.fillStyle = C4.red2P;
       ctx.fillRect(c2X, chY, Math.max(3, colW * p1.attackCharge), 4);
     }
-    ctx.font = `800 11px ${FONT_MONO2}`;
+    ctx.font = `800 11px ${FONT_MONO3}`;
     ctx.textAlign = "center";
-    ctx.fillStyle = C3.blue1P;
+    ctx.fillStyle = C4.blue1P;
     ctx.fillText(`${p0.attackBank} AP`, c1X + colW / 2, chY + 19);
-    ctx.fillStyle = C3.red2P;
+    ctx.fillStyle = C4.red2P;
     ctx.fillText(`${p1.attackBank} AP`, c2X + colW / 2, chY + 19);
-    ctx.font = `600 9px ${FONT_MONO2}`;
+    ctx.font = `600 9px ${FONT_MONO3}`;
     ctx.fillStyle = "#fbbf24";
     ctx.fillText(`\u26A1${p0.combatStreak}`, c1X + colW / 2, chY + 32);
     ctx.fillText(`\u26A1${p1.combatStreak}`, c2X + colW / 2, chY + 32);
     const spY = playTop + playH - 14;
     const fireKeyTag = `[${opts.fireKeyLabel ?? "SPACE"}]`;
     const youTier = you.attackBank >= 11 ? "overdrive" : you.attackBank >= 6 ? "assault" : "skirmish";
-    ctx.font = `900 10px ${FONT_MONO2}`;
+    ctx.font = `900 10px ${FONT_MONO3}`;
     ctx.textAlign = "center";
     if (snapshot.attacksLocked) {
-      ctx.fillStyle = C3.muted;
+      ctx.fillStyle = C4.muted;
       ctx.fillText(t(opts.locale, "hud_locked"), w / 2, spY);
     } else if (you.canFireDefensive) {
-      ctx.fillStyle = C3.volt;
+      ctx.fillStyle = C4.volt;
       const lbl = `${fireKeyTag} ${t(opts.locale, "hud_space_cancel")}`;
       ctx.fillText(isLeftYou ? `\u25C0 ${lbl}` : `${lbl} \u25B6`, w / 2, spY);
     } else if (you.canFireOffensive) {
@@ -10094,7 +11066,7 @@ var BattleRenderer = class {
       const lbl = `${fireKeyTag} ${t(opts.locale, `hud_tier_${youTier}`)}`;
       ctx.fillText(isLeftYou ? `\u25C0 ${lbl}` : `${lbl} \u25B6`, w / 2, spY);
     } else {
-      ctx.fillStyle = C3.muted;
+      ctx.fillStyle = C4.muted;
       ctx.fillText(t(opts.locale, "hud_build_ap"), w / 2, spY);
     }
     this.combatImpact.renderProjectilesAndImpacts(ctx, snapshot, {
@@ -10111,7 +11083,7 @@ var BattleRenderer = class {
       const targetX = isLeftYou ? lx : rx;
       const targetW = isLeftYou ? leftW : rightW;
       const targetY = isLeftYou ? lyTop : ryTop;
-      this.drawCountdownOverlay(snapshot, targetX, targetY, targetW, playH, opts, isLeftYou ? C3.blue1P : C3.red2P);
+      this.drawCountdownOverlay(snapshot, targetX, targetY, targetW, playH, opts, isLeftYou ? C4.blue1P : C4.red2P);
     }
     ctx.restore();
   }
@@ -10121,52 +11093,52 @@ var BattleRenderer = class {
     const p1 = snapshot.players[1];
     ctx.fillStyle = "rgba(12, 17, 26, 0.92)";
     ctx.fillRect(0, 0, w, topH);
-    ctx.fillStyle = C3.blue1P;
+    ctx.fillStyle = C4.blue1P;
     ctx.fillRect(0, topH - 2, w * 0.34, isLeftYou ? 2.5 : 1.5);
-    ctx.fillStyle = C3.red2P;
+    ctx.fillStyle = C4.red2P;
     ctx.fillRect(w * 0.66, topH - 2, w * 0.34, !isLeftYou ? 2.5 : 1.5);
     ctx.fillStyle = "rgba(148, 163, 184, 0.22)";
     ctx.fillRect(w * 0.34, topH - 1, w * 0.32, 1);
     ctx.textAlign = "left";
-    ctx.font = `900 15px ${FONT_MONO2}`;
-    ctx.fillStyle = C3.blue1P;
+    ctx.font = `900 15px ${FONT_MONO3}`;
+    ctx.fillStyle = C4.blue1P;
     const p0ScoreText = `1P  ${p0.score.matchScore.toFixed(2)}%`;
     ctx.fillText(p0ScoreText, 16, 25);
     if (isLeftYou && interactiveYou) {
       const badgeX = 16 + ctx.measureText(p0ScoreText).width + 10;
-      ctx.fillStyle = C3.volt;
+      ctx.fillStyle = C4.volt;
       ctx.fillRect(badgeX, 12, 38, 16);
-      ctx.fillStyle = C3.voltInk;
-      ctx.font = `900 10px ${FONT_MONO2}`;
+      ctx.fillStyle = C4.voltInk;
+      ctx.font = `900 10px ${FONT_MONO3}`;
       ctx.textAlign = "center";
       ctx.fillText(t(opts.locale, "hud_you"), badgeX + 19, 23.5);
       ctx.textAlign = "left";
     }
-    ctx.font = `600 10px ${FONT_MONO2}`;
-    ctx.fillStyle = C3.muted;
+    ctx.font = `600 10px ${FONT_MONO3}`;
+    ctx.fillStyle = C4.muted;
     ctx.fillText(`COMBO ${p0.chartCombo} \xB7 LEAK -${p0.score.junkLeakagePct.toFixed(2)}% \xB7 NPS ${p0.localMergedNPS}`, 16, 44);
     ctx.textAlign = "right";
-    ctx.font = `900 15px ${FONT_MONO2}`;
-    ctx.fillStyle = C3.red2P;
+    ctx.font = `900 15px ${FONT_MONO3}`;
+    ctx.fillStyle = C4.red2P;
     const p1ScoreText = `${p1.score.matchScore.toFixed(2)}%  2P`;
     ctx.fillText(p1ScoreText, w - 16, 25);
     if (!isLeftYou && interactiveYou) {
       const badgeW = 38;
       const badgeX = w - 16 - ctx.measureText(p1ScoreText).width - 10 - badgeW;
-      ctx.fillStyle = C3.volt;
+      ctx.fillStyle = C4.volt;
       ctx.fillRect(badgeX, 12, badgeW, 16);
-      ctx.fillStyle = C3.voltInk;
-      ctx.font = `900 10px ${FONT_MONO2}`;
+      ctx.fillStyle = C4.voltInk;
+      ctx.font = `900 10px ${FONT_MONO3}`;
       ctx.textAlign = "center";
       ctx.fillText(t(opts.locale, "hud_you"), badgeX + badgeW / 2, 23.5);
       ctx.textAlign = "right";
     }
-    ctx.font = `600 10px ${FONT_MONO2}`;
-    ctx.fillStyle = C3.muted;
+    ctx.font = `600 10px ${FONT_MONO3}`;
+    ctx.fillStyle = C4.muted;
     ctx.fillText(`NPS ${p1.localMergedNPS} \xB7 LEAK -${p1.score.junkLeakagePct.toFixed(2)}% \xB7 COMBO ${p1.chartCombo}`, w - 16, 44);
     ctx.textAlign = "center";
     ctx.font = `800 12px ${FONT_UI}`;
-    ctx.fillStyle = C3.text;
+    ctx.fillStyle = C4.text;
     const starStr = snapshot.song.starRating !== void 0 ? ` \u2605${snapshot.song.starRating.toFixed(2)}` : "";
     const titleStr = `${snapshot.song.title}${starStr} (${snapshot.song.bpm} BPM)`;
     ctx.fillText(titleStr, w / 2, 20);
@@ -10177,15 +11149,15 @@ var BattleRenderer = class {
     const cutoffFrac = Math.max(0, Math.min(1, snapshot.attackCutoffMs / Math.max(1, snapshot.durationMs)));
     ctx.fillStyle = "rgba(148, 163, 184, 0.22)";
     ctx.fillRect(barX, barY, barW, 5);
-    ctx.fillStyle = snapshot.attacksLocked ? C3.cutoff : C3.volt;
+    ctx.fillStyle = snapshot.attacksLocked ? C4.cutoff : C4.volt;
     ctx.fillRect(barX, barY, barW * progress, 5);
     const cutoffX = barX + barW * cutoffFrac;
-    ctx.fillStyle = C3.cutoff;
+    ctx.fillStyle = C4.cutoff;
     ctx.fillRect(cutoffX - 1, barY - 3, 2.5, 11);
     const timeLeftSec = Math.max(0, Math.ceil((snapshot.durationMs - snapshot.timeMs) / 1e3));
     const cutoffLeftSec = Math.max(0, Math.ceil((snapshot.attackCutoffMs - snapshot.timeMs) / 1e3));
-    ctx.font = `600 9.5px ${FONT_MONO2}`;
-    ctx.fillStyle = snapshot.attacksLocked ? C3.cutoff : C3.muted;
+    ctx.font = `600 9.5px ${FONT_MONO3}`;
+    ctx.fillStyle = snapshot.attacksLocked ? C4.cutoff : C4.muted;
     ctx.fillText(snapshot.attacksLocked ? t(opts.locale, "hud_final_stretch") : t(opts.locale, "hud_time_left", {
       sec: timeLeftSec,
       cut: cutoffLeftSec
@@ -10194,30 +11166,30 @@ var BattleRenderer = class {
   drawFactionCrest(x, y, w, h, label, isYou, factionCol, cutPx) {
     const ctx = this.ctx;
     drawF1ArmorFrame(ctx, x, y, w, h, {
-      accent: isYou ? C3.volt : factionCol,
+      accent: isYou ? C4.volt : factionCol,
       border: isYou ? factionCol : "rgba(148, 163, 184, 0.32)",
-      fill: isYou ? factionCol === C3.red2P ? "rgba(65, 16, 28, 0.90)" : "rgba(10, 38, 58, 0.90)" : "rgba(17, 23, 34, 0.88)",
+      fill: isYou ? factionCol === C4.red2P ? "rgba(65, 16, 28, 0.90)" : "rgba(10, 38, 58, 0.90)" : "rgba(17, 23, 34, 0.88)",
       cutPx,
       reticles: false
     });
     ctx.save();
-    ctx.font = `800 11px ${FONT_MONO2}`;
+    ctx.font = `800 11px ${FONT_MONO3}`;
     ctx.textAlign = "left";
     ctx.fillStyle = factionCol;
     const maxLabel = label.length > 22 ? `${label.slice(0, 21)}\u2026` : label;
     ctx.fillText(maxLabel, x + 10, y + 16);
     if (isYou) {
       const bw = 42;
-      ctx.fillStyle = C3.volt;
+      ctx.fillStyle = C4.volt;
       ctx.fillRect(x + w - bw - 10, y + 5, bw, 14);
-      ctx.fillStyle = C3.voltInk;
-      ctx.font = `900 10px ${FONT_MONO2}`;
+      ctx.fillStyle = C4.voltInk;
+      ctx.font = `900 10px ${FONT_MONO3}`;
       ctx.textAlign = "center";
       ctx.fillText("YOU", x + w - bw / 2 - 10, y + 15.5);
     } else {
-      ctx.font = `700 9.5px ${FONT_MONO2}`;
+      ctx.font = `700 9.5px ${FONT_MONO3}`;
       ctx.textAlign = "right";
-      ctx.fillStyle = C3.muted;
+      ctx.fillStyle = C4.muted;
       ctx.fillText("RIVAL", x + w - 10, y + 15.5);
     }
     ctx.restore();
@@ -10234,8 +11206,8 @@ var BattleRenderer = class {
     const you = snapshot.players[youIdx];
     const opp = snapshot.players[oppIdx];
     const isLeftYou = tuning.playerSide === "left";
-    const youCol = isLeftYou ? C3.blue1P : C3.red2P;
-    const oppCol = isLeftYou ? C3.red2P : C3.blue1P;
+    const youCol = isLeftYou ? C4.blue1P : C4.red2P;
+    const oppCol = isLeftYou ? C4.red2P : C4.blue1P;
     const chamfer = resolveChamferMetrics(tuning.chamferPreset);
     const topH = MASTER_THEME_TOKENS.arenaV3.topBarH;
     const shakeIntensity = tuning.screenShakeIntensity;
@@ -10262,51 +11234,51 @@ var BattleRenderer = class {
         cutPx: chamfer.panelCutPx
       });
       ctx.textAlign = "left";
-      ctx.font = `800 12px ${FONT_MONO2}`;
+      ctx.font = `800 12px ${FONT_MONO3}`;
       ctx.fillStyle = youCol;
       ctx.fillText(you.label.toUpperCase(), 26, playTop + 30);
-      ctx.font = `900 26px ${FONT_MONO2}`;
-      ctx.fillStyle = C3.text;
+      ctx.font = `900 26px ${FONT_MONO3}`;
+      ctx.fillStyle = C4.text;
       ctx.fillText(`${you.score.matchScore.toFixed(2)}%`, 26, playTop + 62);
-      ctx.font = `600 11px ${FONT_MONO2}`;
-      ctx.fillStyle = C3.muted;
+      ctx.font = `600 11px ${FONT_MONO3}`;
+      ctx.fillStyle = C4.muted;
       ctx.fillText(t(opts.locale, "hud_orig_chart", {
         val: you.score.chartScore.toFixed(2)
       }), 26, playTop + 86);
-      ctx.fillStyle = you.score.junkLeakagePct > 0 ? C3.red2P : "#4ade80";
+      ctx.fillStyle = you.score.junkLeakagePct > 0 ? C4.red2P : "#4ade80";
       ctx.fillText(t(opts.locale, "hud_junk_leak", {
         val: you.score.junkLeakagePct.toFixed(2)
       }), 26, playTop + 106);
-      ctx.fillStyle = C3.text;
+      ctx.fillStyle = C4.text;
       ctx.fillText(`COMBO ${you.chartCombo}  |  \u26A1${you.combatStreak}`, 26, playTop + 136);
-      ctx.fillStyle = C3.muted;
+      ctx.fillStyle = C4.muted;
       ctx.fillText(t(opts.locale, "hud_local_nps", {
         merged: you.localMergedNPS,
         base: you.localOriginalNPS
       }), 26, playTop + 162);
-      ctx.fillStyle = C3.junk;
+      ctx.fillStyle = C4.junk;
       ctx.fillText(t(opts.locale, "hud_junk_cleared", {
         cleared: you.score.junkPerfect + you.score.junkGreat,
         total: you.score.junkReceived
       }), 26, playTop + 184);
-      ctx.fillStyle = C3.muted;
+      ctx.fillStyle = C4.muted;
       ctx.fillText(t(opts.locale, "hud_ap_sent_cancel", {
         sent: you.telemetry.totalAPSent,
         canceled: you.telemetry.totalAPCanceled
       }), 26, playTop + 206);
     }
     drawF1ArmorFrame(ctx, garbageX, playTop + 6, garbageW, playH - 12, {
-      accent: C3.junk,
-      border: you.pendingIncomingTotal > 0 ? C3.junk : C3.border,
+      accent: C4.junk,
+      border: you.pendingIncomingTotal > 0 ? C4.junk : C4.border,
       cutPx: Math.round(chamfer.panelCutPx * 0.7),
       reticles: false
     });
     ctx.textAlign = "center";
-    ctx.font = `700 9px ${FONT_MONO2}`;
-    ctx.fillStyle = C3.muted;
+    ctx.font = `700 9px ${FONT_MONO3}`;
+    ctx.fillStyle = C4.muted;
     ctx.fillText("IN", garbageX + garbageW / 2, playTop + 24);
-    ctx.font = `900 16px ${FONT_MONO2}`;
-    ctx.fillStyle = you.pendingIncomingTotal > 0 ? C3.junk : C3.muted;
+    ctx.font = `900 16px ${FONT_MONO3}`;
+    ctx.fillStyle = you.pendingIncomingTotal > 0 ? C4.junk : C4.muted;
     ctx.fillText(String(you.pendingIncomingTotal), garbageX + garbageW / 2, playTop + 42);
     let cy = playTop + playH - 14;
     const pxPerAP = (playH - 68) / 20;
@@ -10315,10 +11287,10 @@ var BattleRenderer = class {
       if (sh < 8) break;
       const ty = cy - sh;
       const remMs = Math.max(0, pkt.settleAtMs - snapshot.timeMs);
-      ctx.fillStyle = remMs < 850 ? "#dc2626" : C3.junk;
+      ctx.fillStyle = remMs < 850 ? "#dc2626" : C4.junk;
       ctx.fillRect(garbageX + 6, ty, garbageW - 12, sh);
       ctx.fillStyle = "#fff";
-      ctx.font = `700 9.5px ${FONT_MONO2}`;
+      ctx.font = `700 9.5px ${FONT_MONO3}`;
       ctx.fillText(`${pkt.remainingAmount}AP`, garbageX + garbageW / 2, ty + sh / 2 + 3);
       cy = ty - 4;
     }
@@ -10330,15 +11302,15 @@ var BattleRenderer = class {
     const tier = you.attackBank >= 11 ? "overdrive" : you.attackBank >= 6 ? "assault" : "skirmish";
     drawF1ArmorFrame(ctx, bankX, playTop + 6, bankW, playH - 12, {
       accent: TIER_COLORS[tier],
-      border: you.canFireOffensive || you.canFireDefensive ? TIER_COLORS[tier] : C3.border,
+      border: you.canFireOffensive || you.canFireDefensive ? TIER_COLORS[tier] : C4.border,
       cutPx: Math.round(chamfer.panelCutPx * 0.7),
       reticles: false
     });
     ctx.textAlign = "center";
-    ctx.font = `700 9px ${FONT_MONO2}`;
-    ctx.fillStyle = C3.muted;
+    ctx.font = `700 9px ${FONT_MONO3}`;
+    ctx.fillStyle = C4.muted;
     ctx.fillText("AP", bankX + bankW / 2, playTop + 24);
-    ctx.font = `900 18px ${FONT_MONO2}`;
+    ctx.font = `900 18px ${FONT_MONO3}`;
     ctx.fillStyle = TIER_COLORS[tier];
     ctx.fillText(String(you.attackBank), bankX + bankW / 2, playTop + 44);
     drawF1SlantedGaugeCells(ctx, bankX + 12, playTop + 56, bankW - 24, playH - 114, you.attackBank, you.maxBank, youCol, 1, chamfer.cutScale);
@@ -10351,11 +11323,11 @@ var BattleRenderer = class {
         cutPx: chamfer.panelCutPx
       });
       ctx.textAlign = "left";
-      ctx.font = `800 12px ${FONT_MONO2}`;
+      ctx.font = `800 12px ${FONT_MONO3}`;
       ctx.fillStyle = oppCol;
       ctx.fillText(opp.label.toUpperCase(), oppAreaX + 14, playTop + 28);
       ctx.textAlign = "right";
-      ctx.fillStyle = C3.text;
+      ctx.fillStyle = C4.text;
       ctx.fillText(`${opp.score.matchScore.toFixed(2)}%`, oppAreaX + oppAreaW - 14, playTop + 28);
       const miniW = Math.min(200, oppAreaW - 28);
       const miniX = oppAreaX + Math.floor((oppAreaW - miniW) / 2);
@@ -10386,9 +11358,10 @@ var BattleRenderer = class {
   drawHighway(p, x, y, w, h, snapshot, opts, tuning, cfg) {
     const ctx = this.ctx;
     const laneW = w / 4;
+    const rate = snapshot.playbackRate ?? 1;
     const judgeY = opts.upscroll ? y + Math.round(h * 0.16) : y + Math.round(h * 0.84);
     const travelDist = opts.upscroll ? y + h - judgeY : judgeY - y;
-    const pxPerMs = travelDist / opts.scrollApproachMs;
+    const pxPerMs = travelDist / (opts.scrollApproachMs * rate);
     const timeToY = (tMs) => {
       const dt = tMs - snapshot.timeMs;
       return opts.upscroll ? judgeY + dt * pxPerMs : judgeY - dt * pxPerMs;
@@ -10399,7 +11372,7 @@ var BattleRenderer = class {
     ctx.clip();
     ctx.fillStyle = `rgba(5, 7, 10, ${tuning.highwayDimAlpha.toFixed(2)})`;
     ctx.fillRect(x, y, w, h);
-    const rgb = cfg.factionCol === C3.red2P ? C3.red2PLightRgb : C3.blue1PLightRgb;
+    const rgb = cfg.factionCol === C4.red2P ? C4.red2PLightRgb : C4.blue1PLightRgb;
     const lipAlpha = cfg.isPrimary ? 0.16 : 0.08;
     const lipG = ctx.createLinearGradient(x, y, x, y + h);
     lipG.addColorStop(0, `rgba(${rgb}, ${lipAlpha})`);
@@ -10437,8 +11410,8 @@ var BattleRenderer = class {
       ctx.lineTo(x + l * laneW, y + h);
       ctx.stroke();
     }
-    const minVisibleMs = snapshot.timeMs - 200;
-    const maxVisibleMs = snapshot.timeMs + opts.scrollApproachMs + 200;
+    const minVisibleMs = snapshot.timeMs - 200 * rate;
+    const maxVisibleMs = snapshot.timeMs + (opts.scrollApproachMs + 200) * rate;
     if (snapshot.beatTimesMs && snapshot.beatTimesMs.length > 0) {
       const beats = snapshot.beatTimesMs;
       const bars = new Set(snapshot.barTimesMs ?? []);
@@ -10478,11 +11451,11 @@ var BattleRenderer = class {
     if (isEnhanced) {
       this.hitEffects.renderReceptorEffects(ctx, p.playerIndex, x, laneW, judgeY, noteH, p.heldLanes, holdingLanes, snapshot.timeMs, !cfg.isPrimary);
     }
-    if (p.lastPopup && snapshot.timeMs - p.lastPopup.timeMs < 580) {
-      const age = snapshot.timeMs - p.lastPopup.timeMs;
+    if (p.lastPopup && (snapshot.timeMs - p.lastPopup.timeMs) / rate < 580) {
+      const age = Math.max(0, (snapshot.timeMs - p.lastPopup.timeMs) / rate);
       const alpha = Math.max(0, 1 - age / 580);
       const meta = JUDGEMENT_LABELS[p.lastPopup.judgement];
-      const textColor = p.lastPopup.source === "junk" && p.lastPopup.judgement !== "miss" ? C3.junk : meta.color;
+      const textColor = p.lastPopup.source === "junk" && p.lastPopup.judgement !== "miss" ? C4.junk : meta.color;
       const label = p.lastPopup.holdEvent === "hold_break" ? "HOLD MISS" : p.lastPopup.source === "junk" && p.lastPopup.judgement !== "miss" ? `JUNK ${meta.text}` : meta.text;
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -10506,13 +11479,13 @@ var BattleRenderer = class {
         ctx.fillText(label, popX, popY);
       }
       if (cfg.isPrimary && p.chartCombo > 1) {
-        ctx.font = `900 28px ${FONT_MONO2}`;
-        ctx.fillStyle = C3.text;
+        ctx.font = `900 28px ${FONT_MONO3}`;
+        ctx.fillStyle = C4.text;
         ctx.fillText(String(p.chartCombo), popX, popY + 32);
       }
       if (cfg.isPrimary && opts.showHitErrorMs && p.lastPopup.hitErrorMs !== null && p.lastPopup.judgement !== "miss") {
         const sign = p.lastPopup.hitErrorMs >= 0 ? "+" : "";
-        ctx.font = `700 11px ${FONT_MONO2}`;
+        ctx.font = `700 11px ${FONT_MONO3}`;
         ctx.fillStyle = "#cbd5e1";
         ctx.fillText(`${sign}${Math.round(p.lastPopup.hitErrorMs)}ms`, popX, popY + (p.chartCombo > 1 ? 48 : 18));
       }
@@ -10523,7 +11496,7 @@ var BattleRenderer = class {
     }
     ctx.restore();
     ctx.save();
-    ctx.strokeStyle = cfg.isPrimary ? cfg.factionCol : cfg.factionCol === C3.red2P ? "rgba(255, 51, 85, 0.52)" : "rgba(56, 189, 248, 0.52)";
+    ctx.strokeStyle = cfg.isPrimary ? cfg.factionCol : cfg.factionCol === C4.red2P ? "rgba(255, 51, 85, 0.52)" : "rgba(56, 189, 248, 0.52)";
     ctx.lineWidth = cfg.isPrimary ? 2.2 : 1.4;
     ctx.strokeRect(x, y, w, h);
     if (cfg.isPrimary) {
@@ -10583,17 +11556,17 @@ var BattleRenderer = class {
     ctx.fillRect(highwayX, playTop, highwayW, playH);
     ctx.textAlign = "center";
     ctx.font = `800 16px ${FONT_UI}`;
-    ctx.fillStyle = C3.text;
+    ctx.fillStyle = C4.text;
     ctx.fillText(`${snapshot.song.title} \u2014 ${snapshot.song.bpm} BPM`, highwayX + highwayW / 2, playTop + playH * 0.28);
     if (opts.matchBanner) {
-      ctx.font = `700 11px ${FONT_MONO2}`;
-      ctx.fillStyle = C3.volt;
+      ctx.font = `700 11px ${FONT_MONO3}`;
+      ctx.fillStyle = C4.volt;
       ctx.fillText(opts.matchBanner, highwayX + highwayW / 2, playTop + playH * 0.34);
     }
-    ctx.font = `900 58px ${FONT_MONO2}`;
+    ctx.font = `900 58px ${FONT_MONO3}`;
     ctx.fillStyle = factionCol;
     ctx.fillText(sec > 0 ? String(sec) : "GO!", highwayX + highwayW / 2, playTop + playH * 0.48);
-    ctx.font = `700 12px ${FONT_MONO2}`;
+    ctx.font = `700 12px ${FONT_MONO3}`;
     ctx.fillStyle = "#cbd5e1";
     ctx.fillText(t(opts.locale, "hud_countdown_hint", {
       lanes: (opts.keyLabels ?? [
@@ -11236,6 +12209,381 @@ var ScrollSpeedModal = class {
   }
 };
 
+// src/web/solo_scores.ts
+var SOLO_SCORES_STORAGE_KEY = "battlerhythm_solo_pb_v1";
+function makeSoloScoreKey(songId, rate) {
+  return `${songId}@${clampPlaybackRate(rate).toFixed(2)}`;
+}
+function getDefaultStorage() {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+function isValidGrade(v) {
+  return v === "SS" || v === "S" || v === "A" || v === "B" || v === "C" || v === "D";
+}
+function isValidLamp(v) {
+  return v === "AP" || v === "FC" || v === "CLEAR";
+}
+function loadSoloScores(storage = getDefaultStorage()) {
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(SOLO_SCORES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return {};
+    const clean = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (!v || typeof v !== "object") continue;
+      const rec = v;
+      if (typeof rec.songId === "string" && typeof rec.rate === "number" && isValidGrade(rec.grade) && isValidLamp(rec.clearLamp) && typeof rec.accuracy === "number" && Number.isFinite(rec.accuracy)) {
+        clean[k] = {
+          songId: rec.songId,
+          rate: clampPlaybackRate(rec.rate),
+          grade: rec.grade,
+          clearLamp: rec.clearLamp,
+          accuracy: rec.accuracy,
+          exPrecision: Number.isFinite(rec.exPrecision) ? Number(rec.exPrecision) : 0,
+          maxCombo: Number.isFinite(rec.maxCombo) ? Math.max(0, Math.round(Number(rec.maxCombo))) : 0,
+          meanAbsErrorMs: Number.isFinite(rec.meanAbsErrorMs) ? Number(rec.meanAbsErrorMs) : 0,
+          unstableRate: Number.isFinite(rec.unstableRate) ? Number(rec.unstableRate) : 0,
+          counts: {
+            purePerfect: Number(rec.counts?.purePerfect ?? 0) || 0,
+            perfect: Number(rec.counts?.perfect ?? 0) || 0,
+            great: Number(rec.counts?.great ?? 0) || 0,
+            good: Number(rec.counts?.good ?? 0) || 0,
+            meh: Number(rec.counts?.meh ?? 0) || 0,
+            miss: Number(rec.counts?.miss ?? 0) || 0
+          },
+          achievedAt: Number.isFinite(rec.achievedAt) ? Number(rec.achievedAt) : 0
+        };
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+function saveSoloScores(scores, storage = getDefaultStorage()) {
+  if (!storage) return;
+  try {
+    storage.setItem(SOLO_SCORES_STORAGE_KEY, JSON.stringify(scores));
+  } catch {
+  }
+}
+function getSoloRecord(songId, rate, storage = getDefaultStorage()) {
+  const all = loadSoloScores(storage);
+  return all[makeSoloScoreKey(songId, rate)] ?? null;
+}
+function getBestSoloRecordForSong(songId, storage = getDefaultStorage()) {
+  const all = loadSoloScores(storage);
+  const std = all[makeSoloScoreKey(songId, 1)];
+  if (std) return std;
+  let best = null;
+  for (const rec of Object.values(all)) {
+    if (rec.songId !== songId) continue;
+    if (!best || isBetterSoloScore(rec, best)) {
+      best = rec;
+    }
+  }
+  return best;
+}
+function isBetterSoloScore(candidate, existing) {
+  if (!existing) return true;
+  if (Math.abs(candidate.accuracy - existing.accuracy) > 1e-4) {
+    return candidate.accuracy > existing.accuracy;
+  }
+  if (Math.abs(candidate.exPrecision - existing.exPrecision) > 1e-4) {
+    return candidate.exPrecision > existing.exPrecision;
+  }
+  if (candidate.counts.miss !== existing.counts.miss) {
+    return candidate.counts.miss < existing.counts.miss;
+  }
+  return candidate.maxCombo > existing.maxCombo;
+}
+function recordSoloRun(params, storage = getDefaultStorage()) {
+  const rate = clampPlaybackRate(params.rate);
+  const s = params.score;
+  const record = {
+    songId: params.songId,
+    rate,
+    grade: computeSoloGrade(s),
+    clearLamp: computeSoloClearLamp(s),
+    accuracy: s.chartScore,
+    exPrecision: s.exPrecision,
+    maxCombo: params.maxCombo,
+    meanAbsErrorMs: s.meanAbsErrorMs,
+    unstableRate: s.unstableRate,
+    counts: {
+      purePerfect: s.originalPurePerfect,
+      perfect: Math.max(0, s.originalPerfect - s.originalPurePerfect),
+      great: s.originalGreat,
+      good: s.originalGood,
+      meh: s.originalMeh,
+      miss: s.originalMiss
+    },
+    achievedAt: params.nowMs ?? Date.now()
+  };
+  const all = loadSoloScores(storage);
+  const key = makeSoloScoreKey(params.songId, rate);
+  const previousBest = all[key] ?? null;
+  if (params.isAutoPlay || params.isReplay || s.originalJudged === 0) {
+    return {
+      record,
+      isNewBest: false,
+      previousBest
+    };
+  }
+  const isNewBest = isBetterSoloScore(record, previousBest);
+  if (isNewBest) {
+    all[key] = record;
+    saveSoloScores(all, storage);
+  }
+  return {
+    record,
+    isNewBest,
+    previousBest
+  };
+}
+
+// src/web/song_picker.ts
+function renderSongPickerList(params) {
+  const { container, groups, selectedSongId, selectedDiffByGroup: selectedDiffByGroup2, locale, playingPreviewSongId, getPbForChart, onSelectSong, onTogglePreview, onRemovePack } = params;
+  container.innerHTML = "";
+  for (const group of groups) {
+    let activeChartId = selectedDiffByGroup2.get(group.groupId);
+    if (!activeChartId || !group.charts.some((c) => c.id === activeChartId)) {
+      activeChartId = group.charts[0].id;
+      selectedDiffByGroup2.set(group.groupId, activeChartId);
+    }
+    const directMatch = group.charts.find((c) => c.id === selectedSongId);
+    if (directMatch) {
+      activeChartId = directMatch.id;
+      selectedDiffByGroup2.set(group.groupId, activeChartId);
+    }
+    const activeChart = group.charts.find((c) => c.id === activeChartId) ?? group.charts[0];
+    const isGroupSelected = group.charts.some((c) => c.id === selectedSongId);
+    const isPreviewing = playingPreviewSongId !== null && group.charts.some((c) => c.id === playingPreviewSongId);
+    const pb = getPbForChart(activeChart.id);
+    const activeSec = (activeChart.durationMs / 1e3).toFixed(0);
+    const diffText = t(locale, `diff_${activeChart.difficulty}`);
+    const notesUnit = t(locale, "song_notes_unit");
+    const secUnit = t(locale, "song_sec_unit");
+    const isOsu = group.sourceType === "osu";
+    const borderColor = getStarRatingBorderColor(activeChart.starRating);
+    const badgeTextColor = getStarRatingTextColor(activeChart.starRating);
+    const versionDisplay = activeChart.versionName ?? diffText;
+    const artistLine = isOsu ? `${group.artist}${group.creator ? ` // ${group.creator}` : ""}` : group.artist;
+    const pbBadgeHtml = pb ? `<span class="song-pb-pill" style="color:${getSoloGradeColor(pb.grade)};border-color:${getSoloGradeColor(pb.grade)}">${pb.grade} ${pb.accuracy.toFixed(1)}%${pb.clearLamp !== "CLEAR" ? ` \xB7 ${pb.clearLamp}` : ""}</span>` : "";
+    const card = document.createElement("div");
+    card.className = `song-card ${isGroupSelected ? "selected" : ""}`;
+    card.dataset.groupId = group.groupId;
+    card.dataset.selectedSongId = activeChart.id;
+    card.style.setProperty("--diff-border-color", borderColor);
+    card.setAttribute("role", "button");
+    card.tabIndex = 0;
+    card.innerHTML = `
+      <div class="song-card-top">
+        <div>
+          <div class="song-card-title">
+            ${isOsu ? `<span class="osz-tag">${t(locale, "osz_badge")}</span>` : ""}${group.title}
+          </div>
+          <div class="song-card-sub">${artistLine}</div>
+        </div>
+        <div class="song-card-badges">
+          ${pbBadgeHtml}
+          <span class="badge-chip" style="background:${activeChart.accentColor};color:${badgeTextColor}">\u2605 ${activeChart.starRating.toFixed(2)} ${diffText}</span>
+        </div>
+      </div>
+      <div class="song-card-bottom">
+        <div class="song-card-meta">
+          ${versionDisplay} \xB7 ${activeChart.bpm} BPM \xB7 OD ${(activeChart.overallDifficulty ?? 8).toFixed(1)} \xB7 ${activeChart.notes.length} ${notesUnit} \xB7 ${activeSec}${secUnit}
+        </div>
+        <div class="diff-dots-row"></div>
+      </div>
+    `;
+    card.addEventListener("click", () => {
+      onSelectSong(activeChart, true);
+    });
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        onSelectSong(activeChart, true);
+      } else if (e.key === " ") {
+        e.preventDefault();
+      }
+    });
+    card.addEventListener("keyup", (e) => {
+      if (e.key === " ") {
+        onSelectSong(activeChart, true);
+      }
+    });
+    const dotsWrap = card.querySelector(".diff-dots-row");
+    const previewBtn = document.createElement("button");
+    previewBtn.type = "button";
+    previewBtn.className = `song-preview-btn ${isPreviewing ? "is-playing" : ""}`;
+    previewBtn.setAttribute("aria-pressed", String(isPreviewing));
+    previewBtn.setAttribute("aria-label", t(locale, isPreviewing ? "song_preview_stop_aria" : "song_preview_play_aria"));
+    previewBtn.title = t(locale, isPreviewing ? "song_preview_stop_aria" : "song_preview_play_aria");
+    previewBtn.textContent = isPreviewing ? `\u25A0 ${t(locale, "song_preview_playing")}` : "\u25B6";
+    previewBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      onTogglePreview(activeChart);
+    });
+    dotsWrap.appendChild(previewBtn);
+    for (const chart of group.charts) {
+      const dotTier = t(locale, `diff_${chart.difficulty}`);
+      const dot = document.createElement("button");
+      dot.type = "button";
+      dot.className = `diff-dot-btn ${chart.id === activeChart.id ? "active" : ""}`;
+      dot.dataset.songId = chart.id;
+      dot.style.backgroundColor = chart.accentColor;
+      dot.title = `${chart.versionName ?? dotTier} \u2022 \u2605 ${chart.starRating.toFixed(2)} (${dotTier})`;
+      dot.setAttribute("aria-label", dot.title);
+      dot.addEventListener("click", (e) => {
+        e.stopPropagation();
+        selectedDiffByGroup2.set(group.groupId, chart.id);
+        onSelectSong(chart, !isGroupSelected);
+      });
+      dotsWrap.appendChild(dot);
+    }
+    if (isOsu && group.packId) {
+      const rmBtn = document.createElement("button");
+      rmBtn.type = "button";
+      rmBtn.className = "song-remove-btn";
+      rmBtn.title = t(locale, "osz_remove_title");
+      rmBtn.setAttribute("aria-label", t(locale, "osz_remove_title"));
+      rmBtn.textContent = "\xD7";
+      rmBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onRemovePack(group.packId);
+      });
+      dotsWrap.appendChild(rmBtn);
+    }
+    container.appendChild(card);
+  }
+}
+
+// src/web/song_preview.ts
+var DEFAULT_PREVIEW_DURATION_SEC = 14;
+var FADE_IN_SEC = 0.18;
+var FADE_OUT_SEC = 0.7;
+function computeSongPreviewStartMs(song) {
+  const maxStartMs = Math.max(0, song.durationMs - 4e3);
+  if (typeof song.previewTimeMs === "number" && Number.isFinite(song.previewTimeMs) && song.previewTimeMs >= 0) {
+    return Math.min(maxStartMs, Math.round(song.previewTimeMs));
+  }
+  if (song.sections.length > 0 && song.bpm > 0) {
+    const beatsPerBar = song.timeSignature[0] || 4;
+    const barMs = 6e4 / song.bpm * beatsPerBar;
+    const drop = song.sections.find((sec) => sec.intensity >= 0.85 && sec.startBar > 0);
+    if (drop) {
+      return Math.min(maxStartMs, Math.max(0, Math.round(drop.startBar * barMs)));
+    }
+  }
+  return Math.min(maxStartMs, Math.round(song.durationMs * 0.25));
+}
+var SongPreviewPlayer = class {
+  ctx;
+  outputNode;
+  source;
+  fadeGain;
+  playingSongId;
+  onChangeCallback;
+  playSeq;
+  constructor(ctx, outputNode) {
+    this.ctx = ctx;
+    this.outputNode = outputNode;
+    this.source = null;
+    this.fadeGain = null;
+    this.playingSongId = null;
+    this.onChangeCallback = null;
+    this.playSeq = 0;
+  }
+  getPlayingSongId() {
+    return this.playingSongId;
+  }
+  play(songId, buffer, startMs, onStateChange) {
+    this.stop(false);
+    const seq = ++this.playSeq;
+    this.playingSongId = songId;
+    this.onChangeCallback = onStateChange ?? null;
+    this.onChangeCallback?.(songId);
+    const safeStartSec = Math.max(0, Math.min(Math.max(0, buffer.duration - 2), startMs / 1e3));
+    const remainingSec = Math.max(0.5, buffer.duration - safeStartSec);
+    const playDurSec = Math.min(DEFAULT_PREVIEW_DURATION_SEC, remainingSec);
+    const now = this.ctx.currentTime;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(1e-4, now);
+    gain.gain.linearRampToValueAtTime(0.82, now + Math.min(FADE_IN_SEC, playDurSec * 0.25));
+    const fadeOutStart = now + Math.max(FADE_IN_SEC, playDurSec - FADE_OUT_SEC);
+    gain.gain.setValueAtTime(0.82, fadeOutStart);
+    gain.gain.linearRampToValueAtTime(1e-4, now + playDurSec);
+    gain.connect(this.outputNode);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(gain);
+    src.onended = () => {
+      if (this.playSeq !== seq) return;
+      this.cleanupNodes();
+      this.playingSongId = null;
+      this.onChangeCallback?.(null);
+    };
+    this.source = src;
+    this.fadeGain = gain;
+    src.start(now, safeStartSec, playDurSec);
+  }
+  stop(notify = true) {
+    this.playSeq++;
+    const hadPlaying = this.playingSongId !== null;
+    this.playingSongId = null;
+    if (this.source && this.fadeGain) {
+      const src = this.source;
+      const gain = this.fadeGain;
+      this.source = null;
+      this.fadeGain = null;
+      try {
+        const now = this.ctx.currentTime;
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(Math.max(1e-4, gain.gain.value), now);
+        gain.gain.linearRampToValueAtTime(1e-4, now + 0.09);
+        src.stop(now + 0.1);
+      } catch {
+        try {
+          src.stop();
+          src.disconnect();
+          gain.disconnect();
+        } catch {
+        }
+      }
+    } else {
+      this.cleanupNodes();
+    }
+    if (notify && hadPlaying) {
+      this.onChangeCallback?.(null);
+    }
+  }
+  cleanupNodes() {
+    if (this.source) {
+      try {
+        this.source.onended = null;
+        this.source.disconnect();
+      } catch {
+      }
+      this.source = null;
+    }
+    if (this.fadeGain) {
+      try {
+        this.fadeGain.disconnect();
+      } catch {
+      }
+      this.fadeGain = null;
+    }
+  }
+};
+
 // src/web/volume_modal.ts
 var CHANNEL_LABEL_KEYS = {
   master: "vol_ch_master",
@@ -11514,6 +12862,7 @@ var HASH_BY_SCREEN = {
   menu: "#/menu",
   multiplayer: "#/multiplayer",
   singleplayer: "#/singleplayer",
+  practice: "#/singleplayer/practice",
   lobby: "#/singleplayer/sim",
   settings: "#/settings",
   match: "#/match",
@@ -11523,6 +12872,7 @@ var PARENT_SCREEN = {
   menu: "title",
   multiplayer: "menu",
   singleplayer: "menu",
+  practice: "singleplayer",
   lobby: "singleplayer",
   settings: "menu",
   results: "lobby"
@@ -11558,7 +12908,8 @@ function savePrefs(s) {
       visual: s.visual,
       keybinds: s.keybinds,
       fireKey: s.fireKey,
-      volume: s.volume
+      volume: s.volume,
+      practiceRate: s.practiceRate
     }));
   } catch {
   }
@@ -11573,6 +12924,8 @@ var settings = {
   botDifficulty: "club",
   botStrategy: "adaptive",
   watchMode: false,
+  practiceRate: clampPlaybackRate(savedPrefs.practiceRate ?? 1),
+  practiceWatchMode: false,
   scoringMode: savedPrefs.scoringMode ?? "leak_penalty",
   fireMode: savedPrefs.fireMode ?? "manual",
   hitEffectStyle: savedPrefs.hitEffectStyle === "classic" ? "classic" : "enhanced",
@@ -11593,6 +12946,8 @@ var audioCtx = null;
 var mixerBus = null;
 var synth = null;
 var clock = null;
+var songPreview = null;
+var previewRequestSeq = 0;
 var renderer = null;
 var debugPanel = null;
 var calibrationModal = null;
@@ -11604,6 +12959,11 @@ var activeEngine = null;
 var activeSong = null;
 var activeSongBuffer = null;
 var activeConfig = cloneBalanceConfig();
+var activeMatchMode = "battle";
+var activePlaybackRate = 1;
+var activeSoloBest = null;
+var lastMatchMode = "battle";
+var lastSoloOutcome = null;
 var activeMatchBanner = "";
 var activeMatchBannerMode = null;
 var lastReplay = null;
@@ -11624,6 +12984,7 @@ var screenEls = {
   menu: document.getElementById("main-menu-screen"),
   multiplayer: document.getElementById("multiplayer-screen"),
   singleplayer: document.getElementById("singleplayer-screen"),
+  practice: document.getElementById("practice-screen"),
   lobby: document.getElementById("lobby-screen"),
   settings: document.getElementById("settings-screen"),
   match: document.getElementById("match-screen"),
@@ -11631,8 +12992,10 @@ var screenEls = {
 };
 var pauseModal = document.getElementById("pause-modal");
 var songListEl = document.getElementById("song-list");
+var practiceSongListEl = document.getElementById("practice-song-list");
 var rouletteBanner = document.getElementById("roulette-banner");
 var oszStatusEl = document.getElementById("osz-status");
+var practiceOszStatusEl = document.getElementById("practice-osz-status");
 function ensureAudio() {
   if (!audioCtx) {
     const AudioCtor = window.AudioContext || window.webkitAudioContext;
@@ -11640,6 +13003,7 @@ function ensureAudio() {
     mixerBus = new AudioMixerBus(audioCtx, settings.volume);
     synth = new ProceduralAudioSynth(audioCtx, (ch) => mixerBus.getNode(ch));
     clock = new AudioClock(audioCtx, mixerBus.getPartNode("music"));
+    songPreview = new SongPreviewPlayer(audioCtx, mixerBus.getPartNode("music"));
   }
   if (audioCtx.state === "suspended") {
     audioCtx.resume().catch(() => {
@@ -11704,13 +13068,78 @@ function drawTitleBackdropFrame(ts) {
     titleRafId = requestAnimationFrame(drawTitleBackdropFrame);
   }
 }
-function showScreen(name, updateHash = true, animate = true) {
+function updateDocumentTitle(screen) {
+  const loc = settings.locale;
+  const suffixByScreen = {
+    menu: t(loc, "menu_heading"),
+    multiplayer: t(loc, "mp_heading"),
+    singleplayer: t(loc, "sp_heading"),
+    practice: t(loc, "practice_heading"),
+    lobby: t(loc, "sim_heading"),
+    settings: t(loc, "st_heading"),
+    match: activeMatchMode === "solo" ? t(loc, "hud_solo_badge") : t(loc, "sim_heading"),
+    results: lastMatchMode === "solo" ? t(loc, "res_solo_complete") : t(loc, "sim_heading")
+  };
+  const part = suffixByScreen[screen];
+  document.title = part ? `${part} | BattleRhythm` : "BattleRhythm \u2014 4K Mania \xD7 Junk Battle";
+}
+function stopSongPreview() {
+  previewRequestSeq++;
+  songPreview?.stop();
+  renderSongCards();
+}
+async function resolveSongAudioBuffer(song) {
+  const { ctx, synth: s } = ensureAudio();
+  if (song.sourceType === "osu" && song.packId && song.audioFileName) {
+    const audioKey = `${song.packId}:${song.audioFileName.toLowerCase()}`;
+    let decoded = decodedAudioCache.get(audioKey);
+    if (!decoded) {
+      const rawBytes = importedAudioBytes.get(audioKey);
+      if (!rawBytes) return null;
+      try {
+        const ab = rawBytes.slice().buffer;
+        decoded = await ctx.decodeAudioData(ab);
+        decodedAudioCache.set(audioKey, decoded);
+      } catch {
+        return null;
+      }
+    }
+    song.durationMs = Math.max(song.durationMs, Math.ceil(decoded.duration * 1e3));
+    return decoded;
+  }
+  return s.synthesizeSong(song);
+}
+async function previewSongHighlight(song) {
+  const seq = ++previewRequestSeq;
+  ensureAudio();
+  const buf = await resolveSongAudioBuffer(song);
+  if (seq !== previewRequestSeq || !buf || !songPreview) return;
+  if (currentScreen !== "practice" && currentScreen !== "lobby") return;
+  const startMs = computeSongPreviewStartMs(song);
+  songPreview.play(song.id, buf, startMs, () => {
+    renderSongCards();
+  });
+}
+function toggleSongPreview(song) {
+  const playingId = songPreview?.getPlayingSongId() ?? null;
+  if (playingId === song.id) {
+    stopSongPreview();
+    return;
+  }
+  previewSongHighlight(song);
+}
+function showScreen(name, updateHash = true, animate = true, transitionStyle = "auto") {
   const prev = currentScreen;
   currentScreen = name;
-  const washMode = name === "lobby" || name === "results" ? "faction" : name === "title" ? "subtle" : "none";
+  if (name !== "practice" && name !== "lobby") {
+    previewRequestSeq++;
+    songPreview?.stop(false);
+  }
+  const washMode = name === "lobby" || name === "results" && lastMatchMode === "battle" ? "faction" : name === "title" || name === "practice" ? "subtle" : "none";
   transitionBetweenScreens(prev, name, screenEls, animate, () => {
     appEl.setAttribute("data-wash", washMode);
-  });
+  }, transitionStyle);
+  updateDocumentTitle(name);
   if (updateHash && window.location.hash !== HASH_BY_SCREEN[name]) {
     try {
       history.replaceState(null, "", HASH_BY_SCREEN[name]);
@@ -11723,6 +13152,9 @@ function showScreen(name, updateHash = true, animate = true) {
   }
   if (name === "title") {
     titleRafId = requestAnimationFrame(drawTitleBackdropFrame);
+  }
+  if (name === "practice" || name === "lobby") {
+    renderSongCards();
   }
 }
 function computeMatchBannerText() {
@@ -11757,7 +13189,11 @@ function syncToolbarLabels() {
   }
   const dbgBtn = document.getElementById("btn-debug");
   if (dbgBtn) {
-    dbgBtn.classList.toggle("hidden", !settings.devMode);
+    dbgBtn.classList.toggle("hidden", !settings.devMode || activeMatchMode === "solo");
+  }
+  const qrBtn = document.getElementById("btn-quick-restart");
+  if (qrBtn) {
+    qrBtn.classList.toggle("hidden", activeMatchMode !== "solo" || Boolean(replayPlaybackEvents));
   }
 }
 function syncVisualControls() {
@@ -11826,6 +13262,7 @@ function setLocale(locale) {
   volumeModal?.syncUI();
   activeMatchBanner = computeMatchBannerText();
   debugPanel?.setLocale(locale);
+  updateDocumentTitle(currentScreen);
   renderPausedMatchFrameIfActive();
   if (lastMatchResult && currentScreen === "results") {
     renderResultsBody(lastMatchResult);
@@ -11845,111 +13282,135 @@ var selectedDiffByGroup = /* @__PURE__ */ new Map([
     "clockwork_tempest"
   ]
 ]);
+function formatClockDuration(ms) {
+  const totalSec = Math.max(0, Math.round(ms / 1e3));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+function syncPracticePanel() {
+  const loc = settings.locale;
+  const song = getSongById(settings.p1SongId);
+  const rate = clampPlaybackRate(settings.practiceRate);
+  settings.practiceRate = rate;
+  const rateValEl = document.getElementById("practice-rate-val");
+  if (rateValEl) rateValEl.textContent = `${rate.toFixed(2)}\xD7`;
+  const effBpm = Math.round(song.bpm * rate * 10) / 10;
+  const effDur = formatClockDuration(song.durationMs / rate);
+  const rateMetaEl = document.getElementById("practice-rate-meta");
+  if (rateMetaEl) {
+    rateMetaEl.textContent = t(loc, "practice_rate_meta", {
+      rate: rate.toFixed(2),
+      bpm: effBpm,
+      dur: effDur
+    });
+  }
+  const decBtn = document.getElementById("btn-rate-dec");
+  const incBtn = document.getElementById("btn-rate-inc");
+  if (decBtn) decBtn.disabled = rate <= SOLO_RATE_MIN + 1e-6;
+  if (incBtn) incBtn.disabled = rate >= SOLO_RATE_MAX - 1e-6;
+  document.querySelectorAll("[data-practice-rate]").forEach((btn) => {
+    const val = Number(btn.dataset.practiceRate || "1");
+    const isActive = Math.abs(val - rate) < 5e-3;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-pressed", String(isActive));
+  });
+  const pbCard = document.getElementById("practice-pb-card");
+  if (pbCard) {
+    const exactPb = getSoloRecord(song.id, rate);
+    const anyPb = exactPb ?? getBestSoloRecordForSong(song.id);
+    if (exactPb) {
+      const gradeCol = getSoloGradeColor(exactPb.grade);
+      const lampText = t(loc, `res_lamp_${exactPb.clearLamp}`);
+      pbCard.innerHTML = `
+        <div class="practice-pb-top">
+          <span class="mono-tag text-blue">${t(loc, "practice_pb_heading")} \xB7 ${rate.toFixed(2)}\xD7</span>
+          <span class="solo-lamp-pill lamp-${exactPb.clearLamp}">${lampText}</span>
+        </div>
+        <div class="practice-pb-main">
+          <span class="practice-pb-grade" style="color:${gradeCol}">${exactPb.grade}</span>
+          <span class="practice-pb-acc">${exactPb.accuracy.toFixed(2)}%</span>
+        </div>
+        <div class="practice-pb-meta">
+          EX ${exactPb.exPrecision.toFixed(1)}% \xB7 Max Combo ${exactPb.maxCombo} \xB7 UR ${exactPb.unstableRate.toFixed(1)} \xB7 ${exactPb.counts.purePerfect}/${exactPb.counts.perfect}/${exactPb.counts.great}/${exactPb.counts.good}/${exactPb.counts.meh}/${exactPb.counts.miss}
+        </div>
+      `;
+    } else {
+      const otherNote = anyPb ? `<div class="practice-pb-meta">${t(loc, "practice_pb_other_rate", {
+        grade: anyPb.grade,
+        acc: anyPb.accuracy.toFixed(2),
+        rate: anyPb.rate.toFixed(2)
+      })}</div>` : "";
+      pbCard.innerHTML = `
+        <div class="practice-pb-top">
+          <span class="mono-tag text-blue">${t(loc, "practice_pb_heading")} \xB7 ${rate.toFixed(2)}\xD7</span>
+        </div>
+        <div class="practice-pb-empty">${t(loc, "practice_pb_empty", {
+        rate: rate.toFixed(2)
+      })}</div>
+        ${otherNote}
+      `;
+    }
+  }
+}
+function setPracticeRate(nextRate) {
+  settings.practiceRate = clampPlaybackRate(nextRate);
+  savePrefs(settings);
+  syncPracticePanel();
+}
 function renderSongCards() {
-  songListEl.innerHTML = "";
   const groups = getSongGroups();
   const allSongs = getAllSongs();
   if (!allSongs.some((s) => s.id === settings.p1SongId)) {
     settings.p1SongId = allSongs[0].id;
   }
-  for (const group of groups) {
-    let activeChartId = selectedDiffByGroup.get(group.groupId);
-    if (!activeChartId || !group.charts.some((c) => c.id === activeChartId)) {
-      activeChartId = group.charts[0].id;
-      selectedDiffByGroup.set(group.groupId, activeChartId);
+  const playingPreviewSongId = songPreview?.getPlayingSongId() ?? null;
+  const onSelectSong = (song, autoPreview) => {
+    const prevSong = getSongById(settings.p1SongId);
+    const groupChanged = (prevSong.groupId ?? prevSong.id) !== (song.groupId ?? song.id);
+    settings.p1SongId = song.id;
+    renderSongCards();
+    if (autoPreview && (groupChanged || playingPreviewSongId === null)) {
+      previewSongHighlight(song);
     }
-    const directMatch = group.charts.find((c) => c.id === settings.p1SongId);
-    if (directMatch) {
-      activeChartId = directMatch.id;
-      selectedDiffByGroup.set(group.groupId, activeChartId);
+  };
+  const sharedParams = {
+    groups,
+    selectedSongId: settings.p1SongId,
+    selectedDiffByGroup,
+    locale: settings.locale,
+    playingPreviewSongId,
+    getPbForChart: (songId) => getBestSoloRecordForSong(songId),
+    onSelectSong,
+    onTogglePreview: (song) => toggleSongPreview(song),
+    onRemovePack: (packId) => {
+      removeImportedPack(packId);
     }
-    const activeChart = group.charts.find((c) => c.id === activeChartId) ?? group.charts[0];
-    const isGroupSelected = group.charts.some((c) => c.id === settings.p1SongId);
-    const activeSec = (activeChart.durationMs / 1e3).toFixed(0);
-    const diffText = t(settings.locale, `diff_${activeChart.difficulty}`);
-    const notesUnit = t(settings.locale, "song_notes_unit");
-    const secUnit = t(settings.locale, "song_sec_unit");
-    const isOsu = group.sourceType === "osu";
-    const borderColor = getStarRatingBorderColor(activeChart.starRating);
-    const badgeTextColor = getStarRatingTextColor(activeChart.starRating);
-    const versionDisplay = activeChart.versionName ?? diffText;
-    const artistLine = isOsu ? `${group.artist}${group.creator ? ` // ${group.creator}` : ""}` : group.artist;
-    const card = document.createElement("div");
-    card.className = `song-card ${isGroupSelected ? "selected" : ""}`;
-    card.dataset.groupId = group.groupId;
-    card.dataset.selectedSongId = activeChart.id;
-    card.style.setProperty("--diff-border-color", borderColor);
-    card.setAttribute("role", "button");
-    card.tabIndex = 0;
-    card.innerHTML = `
-      <div class="song-card-top">
-        <div>
-          <div class="song-card-title">
-            ${isOsu ? `<span class="osz-tag">${t(settings.locale, "osz_badge")}</span>` : ""}${group.title}
-          </div>
-          <div class="song-card-sub">${artistLine}</div>
-        </div>
-        <span class="badge-chip" style="background:${activeChart.accentColor};color:${badgeTextColor}">\u2605 ${activeChart.starRating.toFixed(2)} ${diffText}</span>
-      </div>
-      <div class="song-card-bottom">
-        <div class="song-card-meta">
-          ${versionDisplay} \xB7 ${activeChart.bpm} BPM \xB7 OD ${(activeChart.overallDifficulty ?? 8).toFixed(1)} \xB7 ${activeChart.notes.length} ${notesUnit} \xB7 ${activeSec}${secUnit}
-        </div>
-        <div class="diff-dots-row"></div>
-      </div>
-    `;
-    card.addEventListener("click", () => {
-      settings.p1SongId = activeChart.id;
-      renderSongCards();
-    });
-    card.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        settings.p1SongId = activeChart.id;
-        renderSongCards();
-      }
-    });
-    const dotsWrap = card.querySelector(".diff-dots-row");
-    for (const chart of group.charts) {
-      const dotTier = t(settings.locale, `diff_${chart.difficulty}`);
-      const dot = document.createElement("button");
-      dot.type = "button";
-      dot.className = `diff-dot-btn ${chart.id === activeChart.id ? "active" : ""}`;
-      dot.dataset.songId = chart.id;
-      dot.style.backgroundColor = chart.accentColor;
-      dot.title = `${chart.versionName ?? dotTier} \u2022 \u2605 ${chart.starRating.toFixed(2)} (${dotTier})`;
-      dot.setAttribute("aria-label", dot.title);
-      dot.addEventListener("click", (e) => {
-        e.stopPropagation();
-        selectedDiffByGroup.set(group.groupId, chart.id);
-        settings.p1SongId = chart.id;
-        renderSongCards();
-      });
-      dotsWrap.appendChild(dot);
-    }
-    if (isOsu && group.packId) {
-      const rmBtn = document.createElement("button");
-      rmBtn.type = "button";
-      rmBtn.className = "song-remove-btn";
-      rmBtn.title = t(settings.locale, "osz_remove_title");
-      rmBtn.textContent = "\xD7";
-      rmBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        removeImportedPack(group.packId);
-      });
-      dotsWrap.appendChild(rmBtn);
-    }
-    songListEl.appendChild(card);
-  }
+  };
+  renderSongPickerList({
+    container: songListEl,
+    ...sharedParams
+  });
+  renderSongPickerList({
+    container: practiceSongListEl,
+    ...sharedParams
+  });
+  syncPracticePanel();
 }
 function setOszStatus(message, isError = false) {
-  if (!message) {
-    oszStatusEl.classList.add("hidden");
-    return;
+  for (const el of [
+    oszStatusEl,
+    practiceOszStatusEl
+  ]) {
+    if (!el) continue;
+    if (!message) {
+      el.classList.add("hidden");
+      continue;
+    }
+    el.textContent = message;
+    el.classList.toggle("error", isError);
+    el.classList.remove("hidden");
   }
-  oszStatusEl.textContent = message;
-  oszStatusEl.classList.toggle("error", isError);
-  oszStatusEl.classList.remove("hidden");
 }
 function registerParsedPack(packId, songs, audioFiles) {
   registerImportedPack(packId, songs);
@@ -12084,41 +13545,46 @@ function bindTreeAndControls() {
       if (lang) setLocale(lang);
     });
   });
-  const dropzone = document.getElementById("osz-dropzone");
-  const fileInput = document.getElementById("osz-file-input");
-  const browseBtn = document.getElementById("osz-browse-btn");
-  const openPicker = () => fileInput.click();
-  browseBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    openPicker();
-  });
-  dropzone.addEventListener("click", openPicker);
-  dropzone.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
+  const bindOszDropzone = (dropId, inputId, browseId) => {
+    const dropzone = document.getElementById(dropId);
+    const fileInput = document.getElementById(inputId);
+    const browseBtn = document.getElementById(browseId);
+    if (!dropzone || !fileInput || !browseBtn) return;
+    const openPicker = () => fileInput.click();
+    browseBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
       openPicker();
-    }
-  });
-  dropzone.addEventListener("dragover", (e) => {
-    e.preventDefault();
-    dropzone.classList.add("drag-over");
-  });
-  dropzone.addEventListener("dragleave", () => {
-    dropzone.classList.remove("drag-over");
-  });
-  dropzone.addEventListener("drop", (e) => {
-    e.preventDefault();
-    dropzone.classList.remove("drag-over");
-    if (e.dataTransfer?.files) {
-      handleOszFiles(e.dataTransfer.files);
-    }
-  });
-  fileInput.addEventListener("change", () => {
-    if (fileInput.files && fileInput.files.length > 0) {
-      handleOszFiles(fileInput.files);
-      fileInput.value = "";
-    }
-  });
+    });
+    dropzone.addEventListener("click", openPicker);
+    dropzone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openPicker();
+      }
+    });
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("drag-over");
+    });
+    dropzone.addEventListener("dragleave", () => {
+      dropzone.classList.remove("drag-over");
+    });
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("drag-over");
+      if (e.dataTransfer?.files) {
+        handleOszFiles(e.dataTransfer.files);
+      }
+    });
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files && fileInput.files.length > 0) {
+        handleOszFiles(fileInput.files);
+        fileInput.value = "";
+      }
+    });
+  };
+  bindOszDropzone("osz-dropzone", "osz-file-input", "osz-browse-btn");
+  bindOszDropzone("practice-osz-dropzone", "practice-osz-file-input", "practice-osz-browse-btn");
   const botDiffSel = document.getElementById("opt-bot-diff");
   const botStratSel = document.getElementById("opt-bot-strat");
   const scoringSel = document.getElementById("opt-scoring");
@@ -12222,14 +13688,54 @@ function bindTreeAndControls() {
     e.currentTarget.blur();
     applyVolumeSettings(toggleChannelMute(settings.volume, "master"));
   });
-  document.getElementById("btn-open-scroll")?.addEventListener("click", () => scrollModal?.open());
-  document.getElementById("btn-settings-scroll")?.addEventListener("click", () => scrollModal?.open());
-  document.getElementById("btn-open-calibration")?.addEventListener("click", () => calibrationModal?.open());
-  document.getElementById("btn-settings-calib")?.addEventListener("click", () => calibrationModal?.open());
-  document.getElementById("btn-open-keybinds")?.addEventListener("click", () => keybindsModal?.open());
-  document.getElementById("btn-settings-keybinds")?.addEventListener("click", () => keybindsModal?.open());
-  document.getElementById("btn-open-volume")?.addEventListener("click", () => volumeModal?.open());
-  document.getElementById("btn-settings-volume")?.addEventListener("click", () => volumeModal?.open());
+  const openScroll = () => {
+    stopSongPreview();
+    scrollModal?.open();
+  };
+  const openCalib = () => {
+    stopSongPreview();
+    calibrationModal?.open();
+  };
+  const openKeybinds = () => {
+    keybindsModal?.open();
+  };
+  const openVolume = () => {
+    stopSongPreview();
+    volumeModal?.open();
+  };
+  document.getElementById("btn-open-scroll")?.addEventListener("click", openScroll);
+  document.getElementById("btn-practice-scroll")?.addEventListener("click", openScroll);
+  document.getElementById("btn-settings-scroll")?.addEventListener("click", openScroll);
+  document.getElementById("btn-open-calibration")?.addEventListener("click", openCalib);
+  document.getElementById("btn-practice-calibration")?.addEventListener("click", openCalib);
+  document.getElementById("btn-settings-calib")?.addEventListener("click", openCalib);
+  document.getElementById("btn-open-keybinds")?.addEventListener("click", openKeybinds);
+  document.getElementById("btn-practice-keybinds")?.addEventListener("click", openKeybinds);
+  document.getElementById("btn-settings-keybinds")?.addEventListener("click", openKeybinds);
+  document.getElementById("btn-open-volume")?.addEventListener("click", openVolume);
+  document.getElementById("btn-practice-volume")?.addEventListener("click", openVolume);
+  document.getElementById("btn-settings-volume")?.addEventListener("click", openVolume);
+  document.getElementById("btn-rate-dec")?.addEventListener("click", () => {
+    setPracticeRate(settings.practiceRate - SOLO_RATE_STEP);
+  });
+  document.getElementById("btn-rate-inc")?.addEventListener("click", () => {
+    setPracticeRate(settings.practiceRate + SOLO_RATE_STEP);
+  });
+  document.querySelectorAll("[data-practice-rate]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setPracticeRate(Number(btn.dataset.practiceRate || "1"));
+    });
+  });
+  const practiceWatchChk = document.getElementById("opt-practice-watch");
+  if (practiceWatchChk) {
+    practiceWatchChk.checked = settings.practiceWatchMode;
+    practiceWatchChk.addEventListener("change", () => {
+      settings.practiceWatchMode = practiceWatchChk.checked;
+    });
+  }
+  document.getElementById("btn-start-practice")?.addEventListener("click", () => {
+    startSoloPractice(true);
+  });
   document.getElementById("btn-start-match")?.addEventListener("click", () => {
     startNewMatch();
   });
@@ -12247,7 +13753,7 @@ function bindTreeAndControls() {
       return;
     }
     if (e.code === "Escape" && currentScreen !== "match") {
-      const parent = PARENT_SCREEN[currentScreen];
+      const parent = currentScreen === "results" ? lastMatchMode === "solo" ? "practice" : "lobby" : PARENT_SCREEN[currentScreen];
       if (parent) {
         e.preventDefault();
         showScreen(parent);
@@ -12290,57 +13796,100 @@ async function startNewMatch() {
   };
   activeMatchBanner = computeMatchBannerText();
   await launchEngineWithConfig({
+    mode: "battle",
+    playbackRate: 1,
     song: picked.song,
     seed,
     p1PickId: settings.p1SongId,
     p2PickId,
-    isReplay: false
+    isReplay: false,
+    animate: true
+  });
+}
+async function startSoloPractice(animate = true) {
+  const song = getSongById(settings.p1SongId);
+  const seed = (Date.now() ^ Math.floor(Math.random() * 1e6)) >>> 0;
+  activeMatchBannerMode = null;
+  activeMatchBanner = "";
+  await launchEngineWithConfig({
+    mode: "solo",
+    playbackRate: settings.practiceRate,
+    song,
+    seed,
+    p1PickId: song.id,
+    p2PickId: song.id,
+    isReplay: false,
+    animate
+  });
+}
+async function restartActiveRun(animate = false) {
+  if (!activeSong) return;
+  if (activeMatchMode === "solo") {
+    await launchEngineWithConfig({
+      mode: "solo",
+      playbackRate: activePlaybackRate,
+      song: activeSong,
+      seed: hashSeed(Date.now(), activeSong.id),
+      p1PickId: activeSong.id,
+      p2PickId: activeSong.id,
+      isReplay: false,
+      animate
+    });
+    return;
+  }
+  activeMatchBannerMode = {
+    type: "locked",
+    songId: activeSong.id
+  };
+  activeMatchBanner = computeMatchBannerText();
+  await launchEngineWithConfig({
+    mode: "battle",
+    playbackRate: 1,
+    song: activeSong,
+    seed: hashSeed(Date.now(), activeSong.id),
+    p1PickId: settings.p1SongId,
+    p2PickId: activeSong.id,
+    isReplay: false,
+    animate
   });
 }
 async function startReplayMatch(replay) {
   const song = getSongById(replay.songId);
-  activeMatchBannerMode = {
+  const mode = replay.mode ?? "battle";
+  const rate = mode === "solo" ? clampPlaybackRate(replay.playbackRate ?? 1) : 1;
+  activeMatchBannerMode = mode === "solo" ? null : {
     type: "replay"
   };
   activeMatchBanner = computeMatchBannerText();
   await launchEngineWithConfig({
+    mode,
+    playbackRate: rate,
     song,
     seed: replay.matchSeed,
     p1PickId: replay.p1PickId,
     p2PickId: replay.p2PickId,
     isReplay: true,
-    replayData: replay
+    replayData: replay,
+    animate: true
   });
 }
 async function launchEngineWithConfig(params) {
   stopCurrentMatch();
-  const { ctx, synth: s, clock: clk } = ensureAudio();
+  previewRequestSeq++;
+  songPreview?.stop(false);
+  const mode = params.mode ?? "battle";
+  const rate = mode === "solo" ? clampPlaybackRate(params.playbackRate ?? 1) : 1;
+  activeMatchMode = mode;
+  activePlaybackRate = rate;
+  const { clock: clk } = ensureAudio();
   activeSong = params.song;
-  if (params.song.sourceType === "osu" && params.song.packId && params.song.audioFileName) {
-    const audioKey = `${params.song.packId}:${params.song.audioFileName.toLowerCase()}`;
-    let decoded = decodedAudioCache.get(audioKey);
-    if (!decoded) {
-      const rawBytes = importedAudioBytes.get(audioKey);
-      if (!rawBytes) {
-        setOszStatus(t(settings.locale, "osz_err_audio_decode"), true);
-        showScreen("lobby");
-        return;
-      }
-      try {
-        const ab = rawBytes.slice().buffer;
-        decoded = await ctx.decodeAudioData(ab);
-        decodedAudioCache.set(audioKey, decoded);
-      } catch {
-        setOszStatus(t(settings.locale, "osz_err_audio_decode"), true);
-        showScreen("lobby");
-        return;
-      }
-    }
-    activeSongBuffer = decoded;
-    params.song.durationMs = Math.max(params.song.durationMs, Math.ceil(decoded.duration * 1e3));
-  } else {
-    activeSongBuffer = s.synthesizeSong(params.song);
+  const decodedBuffer = await resolveSongAudioBuffer(params.song);
+  if (!decodedBuffer) {
+    setOszStatus(t(settings.locale, "osz_err_audio_decode"), true);
+    showScreen(mode === "solo" ? "practice" : "lobby");
+    return;
   }
+  activeSongBuffer = decodedBuffer;
   activeBackgroundImage = null;
   if (params.song.backgroundDataUrl) {
     const cachedBg = bgImageCache.get(params.song.backgroundDataUrl);
@@ -12358,43 +13907,78 @@ async function launchEngineWithConfig(params) {
     fireMode: settings.fireMode,
     scrollApproachMs: settings.scrollApproachMs
   });
-  activeMatchPlayerIndex = getPlayerIndexForSide(settings.visual.playerSide);
-  const oppProfile = {
-    ...BOT_PROFILES[settings.botDifficulty],
-    fireStrategy: settings.botStrategy
-  };
-  const watchProfile = settings.watchMode ? {
-    ...BOT_PROFILES.ace,
-    name: t(settings.locale, "label_autoplay_ai"),
-    fireStrategy: "adaptive"
-  } : void 0;
-  const humanSetup = {
-    label: settings.watchMode ? t(settings.locale, "label_autoplay_ai") : t(settings.locale, "label_player1"),
-    botProfile: watchProfile
-  };
-  const rivalSetup = {
-    label: oppProfile.name,
-    botProfile: oppProfile
-  };
-  activeEngine = new MatchEngine({
-    song: params.song,
-    matchSeed: params.seed,
-    p1PickId: params.p1PickId,
-    p2PickId: params.p2PickId,
-    p1: params.isReplay ? {
-      label: t(settings.locale, "label_replay_p1")
-    } : activeMatchPlayerIndex === 0 ? humanSetup : rivalSetup,
-    p2: params.isReplay ? {
-      label: t(settings.locale, "label_replay_p2")
-    } : activeMatchPlayerIndex === 1 ? humanSetup : rivalSetup,
-    config: activeConfig,
-    recordReplay: !params.isReplay
-  });
+  if (mode === "solo") {
+    activeMatchPlayerIndex = 0;
+    activeSoloBest = getSoloRecord(params.song.id, rate);
+    const soloAutoProfile = !params.isReplay && settings.practiceWatchMode ? {
+      ...BOT_PROFILES.ace,
+      name: t(settings.locale, "label_autoplay_ai"),
+      fireStrategy: "adaptive"
+    } : void 0;
+    activeEngine = new MatchEngine({
+      mode: "solo",
+      playbackRate: rate,
+      song: params.song,
+      matchSeed: params.seed,
+      p1PickId: params.p1PickId,
+      p2PickId: params.p2PickId,
+      p1: params.isReplay ? {
+        label: t(settings.locale, "hud_solo_replay")
+      } : {
+        label: settings.practiceWatchMode ? t(settings.locale, "label_autoplay_ai") : t(settings.locale, "label_player1"),
+        botProfile: soloAutoProfile
+      },
+      p2: {
+        label: "\u2014"
+      },
+      config: activeConfig,
+      recordReplay: !params.isReplay
+    });
+  } else {
+    activeSoloBest = null;
+    activeMatchPlayerIndex = getPlayerIndexForSide(settings.visual.playerSide);
+    const oppProfile = {
+      ...BOT_PROFILES[settings.botDifficulty],
+      fireStrategy: settings.botStrategy
+    };
+    const watchProfile = settings.watchMode ? {
+      ...BOT_PROFILES.ace,
+      name: t(settings.locale, "label_autoplay_ai"),
+      fireStrategy: "adaptive"
+    } : void 0;
+    const humanSetup = {
+      label: settings.watchMode ? t(settings.locale, "label_autoplay_ai") : t(settings.locale, "label_player1"),
+      botProfile: watchProfile
+    };
+    const rivalSetup = {
+      label: oppProfile.name,
+      botProfile: oppProfile
+    };
+    activeEngine = new MatchEngine({
+      mode: "battle",
+      playbackRate: 1,
+      song: params.song,
+      matchSeed: params.seed,
+      p1PickId: params.p1PickId,
+      p2PickId: params.p2PickId,
+      p1: params.isReplay ? {
+        label: t(settings.locale, "label_replay_p1")
+      } : activeMatchPlayerIndex === 0 ? humanSetup : rivalSetup,
+      p2: params.isReplay ? {
+        label: t(settings.locale, "label_replay_p2")
+      } : activeMatchPlayerIndex === 1 ? humanSetup : rivalSetup,
+      config: activeConfig,
+      recordReplay: !params.isReplay
+    });
+  }
   replayPlaybackEvents = params.isReplay && params.replayData ? params.replayData.events.slice().sort((a, b) => a.timeMs - b.timeMs) : null;
   replayCursor = 0;
   lastSeenEffectId = 0;
   playedHitsoundIds.clear();
-  showScreen("match");
+  if (mode === "solo") {
+    debugPanel?.toggle(false);
+  }
+  showScreen("match", true, params.animate ?? true, mode === "solo" ? "blade" : "shutter");
   closeModalAnimated(pauseModal, true);
   syncToolbarLabels();
   if (!renderer) {
@@ -12411,11 +13995,11 @@ async function launchEngineWithConfig(params) {
   if (!debugPanel) {
     debugPanel = new DebugPanel(screenEls.match, settings.locale, {
       onInjectBurst: (amt) => {
-        if (!activeEngine) return;
+        if (!activeEngine || activeMatchMode === "solo") return;
         activeEngine.injectDebugAttack(activeMatchPlayerIndex, amt);
       },
       onToggleWatchMode: () => {
-        if (!activeEngine || replayPlaybackEvents) return;
+        if (!activeEngine || replayPlaybackEvents || activeMatchMode === "solo") return;
         const snap = activeEngine.getSnapshot();
         const nextWatch = !snap.players[activeMatchPlayerIndex].isBot;
         settings.watchMode = nextWatch;
@@ -12426,15 +14010,15 @@ async function launchEngineWithConfig(params) {
         } : void 0);
         debugPanel?.syncConfig(activeConfig, nextWatch, settings.hitEffectStyle, settings.hitsoundEnabled);
       },
-      onChangeFireMode: (mode) => {
-        settings.fireMode = mode;
-        activeConfig.fireMode = mode;
-        if (activeEngine) activeEngine.config.fireMode = mode;
+      onChangeFireMode: (nextFireMode) => {
+        settings.fireMode = nextFireMode;
+        activeConfig.fireMode = nextFireMode;
+        if (activeEngine) activeEngine.config.fireMode = nextFireMode;
       },
-      onChangeScoringMode: (mode) => {
-        settings.scoringMode = mode;
-        activeConfig.scoringMode = mode;
-        if (activeEngine) activeEngine.config.scoringMode = mode;
+      onChangeScoringMode: (nextScoringMode) => {
+        settings.scoringMode = nextScoringMode;
+        activeConfig.scoringMode = nextScoringMode;
+        if (activeEngine) activeEngine.config.scoringMode = nextScoringMode;
       },
       onChangeHitFx: (style) => {
         setHitEffectStyle(style);
@@ -12444,10 +14028,10 @@ async function launchEngineWithConfig(params) {
       }
     });
   }
-  debugPanel.syncConfig(activeConfig, settings.watchMode && !params.isReplay, settings.hitEffectStyle, settings.hitsoundEnabled);
+  debugPanel.syncConfig(activeConfig, (mode === "solo" ? settings.practiceWatchMode : settings.watchMode) && !params.isReplay, settings.hitEffectStyle, settings.hitsoundEnabled);
   inputManager?.setEnabled(!params.isReplay);
   const leadInMs = Math.max(2200, params.song.audioLeadInMs ?? 0);
-  await clk.start(activeSongBuffer, leadInMs);
+  await clk.start(activeSongBuffer, leadInMs, rate);
   rafId = requestAnimationFrame(gameLoop);
 }
 function setHitEffectStyle(style) {
@@ -12470,6 +14054,7 @@ function syncScrollSummary() {
   });
   for (const id of [
     "lobby-scroll-summary",
+    "practice-scroll-summary",
     "settings-scroll-summary"
   ]) {
     const el = document.getElementById(id);
@@ -12485,6 +14070,7 @@ function syncCalibrationSummary() {
   });
   for (const id of [
     "lobby-offset-summary",
+    "practice-offset-summary",
     "settings-offset-summary"
   ]) {
     const el = document.getElementById(id);
@@ -12498,6 +14084,7 @@ function syncKeybindsSummary() {
   });
   for (const id of [
     "lobby-keybinds-summary",
+    "practice-keybinds-summary",
     "settings-keybinds-summary",
     "title-keybind-hint"
   ]) {
@@ -12540,12 +14127,16 @@ function syncVolumeControls() {
       metro: fmtCh("metronome")
     });
   }
-  const lobbySummary = document.getElementById("lobby-volume-summary");
-  if (lobbySummary) {
-    lobbySummary.textContent = t(loc, "vol_summary_lobby", {
-      master: fmtCh("master"),
-      music: fmtCh("music")
-    });
+  const lobbySummaryText = t(loc, "vol_summary_lobby", {
+    master: fmtCh("master"),
+    music: fmtCh("music")
+  });
+  for (const id of [
+    "lobby-volume-summary",
+    "practice-volume-summary"
+  ]) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = lobbySummaryText;
   }
 }
 function applyVolumeSettings(next, options) {
@@ -12570,6 +14161,7 @@ function toggleHitsound(forced) {
 }
 function renderMatchSnapshot(snapshot) {
   if (!renderer) return;
+  const isAuto = activeMatchMode === "solo" ? settings.practiceWatchMode : settings.watchMode;
   renderer.render(snapshot, {
     scrollApproachMs: settings.scrollApproachMs,
     upscroll: settings.upscroll,
@@ -12579,9 +14171,12 @@ function renderMatchSnapshot(snapshot) {
     hitEffectStyle: settings.hitEffectStyle,
     backgroundImage: activeBackgroundImage,
     visualTuning: settings.visual,
-    interactiveYou: !settings.watchMode && !replayPlaybackEvents,
+    interactiveYou: !isAuto && !replayPlaybackEvents,
     keyLabels: getLaneKeyLabels(settings.keybinds),
-    fireKeyLabel: formatKeyCodeLabel(settings.fireKey)
+    fireKeyLabel: formatKeyCodeLabel(settings.fireKey),
+    soloBestRecord: activeSoloBest,
+    quickRestartKeyLabel: "~",
+    isReplay: Boolean(replayPlaybackEvents)
   });
 }
 function renderPausedMatchFrameIfActive() {
@@ -12673,7 +14268,214 @@ function renderResultsBody(result) {
   const banner = document.getElementById("res-winner-banner");
   const sub = document.getElementById("res-winner-sub");
   const gridEl = document.getElementById("res-grid");
+  const rematchBtn = document.getElementById("btn-rematch");
+  const backBtn = document.getElementById("btn-back-lobby");
   const loc = settings.locale;
+  if (lastMatchMode === "solo") {
+    const s = result.scores[0];
+    const tStats = result.telemetry.players[0];
+    const song = activeSong ?? getSongById(result.telemetry.songId);
+    const rate = result.telemetry.playbackRate ?? activePlaybackRate;
+    const grade = computeSoloGrade(s);
+    const lamp = computeSoloClearLamp(s);
+    const gradeCol = getSoloGradeColor(grade);
+    const effBpm = Math.round(song.bpm * rate * 10) / 10;
+    const diffText = t(loc, `diff_${song.difficulty}`);
+    const isReplayRun = Boolean(replayPlaybackEvents);
+    const isAutoRun = !isReplayRun && settings.practiceWatchMode;
+    banner.textContent = isReplayRun ? t(loc, "res_solo_replay") : isAutoRun ? t(loc, "res_solo_autoplay") : t(loc, "res_solo_complete");
+    banner.className = `res-banner ${isAutoRun || isReplayRun ? "draw" : "win"}`;
+    const newBestHtml = lastSoloOutcome?.isNewBest ? `<span class="solo-new-best-pill">${t(loc, "res_solo_new_best")}</span>` : "";
+    const lampHtml = `<span class="solo-lamp-pill lamp-${lamp}">${t(loc, `res_lamp_${lamp}`)}</span>`;
+    sub.innerHTML = `
+      <div>${t(loc, "res_solo_sub", {
+      song: song.title,
+      stars: song.starRating.toFixed(2),
+      diff: diffText,
+      od: (song.overallDifficulty ?? 8).toFixed(1),
+      rate: rate.toFixed(2),
+      bpm: effBpm
+    })}</div>
+      <div class="solo-res-hero-badges">${newBestHtml}${lampHtml}</div>
+    `;
+    let pbNote = t(loc, "res_solo_not_saved");
+    if (!isAutoRun && !isReplayRun && lastSoloOutcome) {
+      if (lastSoloOutcome.previousBest) {
+        const delta = s.chartScore - lastSoloOutcome.previousBest.accuracy;
+        const deltaStr = `${delta >= 0 ? "+" : ""}${delta.toFixed(2)}%`;
+        pbNote = t(loc, "res_solo_pb_delta", {
+          delta: deltaStr,
+          pb: lastSoloOutcome.previousBest.accuracy.toFixed(2)
+        });
+      } else {
+        pbNote = t(loc, "res_solo_first_pb");
+      }
+    }
+    const pureCount = s.originalPurePerfect;
+    const perfCount = Math.max(0, s.originalPerfect - s.originalPurePerfect);
+    const totalJudged = Math.max(1, s.originalJudged);
+    const judgeRows = [
+      {
+        label: "PURE PERFECT",
+        count: pureCount,
+        color: "#38bdf8"
+      },
+      {
+        label: "PERFECT",
+        count: perfCount,
+        color: "#fbbf24"
+      },
+      {
+        label: "GREAT",
+        count: s.originalGreat,
+        color: "#4ade80"
+      },
+      {
+        label: "GOOD",
+        count: s.originalGood,
+        color: "#60a5fa"
+      },
+      {
+        label: "BAD",
+        count: s.originalMeh,
+        color: "#c084fc"
+      },
+      {
+        label: "MISS",
+        count: s.originalMiss,
+        color: "#ff3355"
+      }
+    ];
+    const judgeBarsHtml = judgeRows.map((row) => {
+      const pct = Math.min(100, row.count / totalJudged * 100);
+      return `
+        <div class="solo-judge-row">
+          <div class="solo-judge-row-head">
+            <span style="color:${row.color}">${row.label}</span>
+            <span>${row.count}</span>
+          </div>
+          <div class="solo-judge-track">
+            <div class="solo-judge-fill" style="width:${pct.toFixed(1)}%;background:${row.color}"></div>
+          </div>
+        </div>
+      `;
+    }).join("");
+    const hitErrors = result.hitErrors?.[0] ?? [];
+    const timing = activeConfig.timing;
+    gridEl.innerHTML = `
+      <div class="f1-panel f1-reticle f1-blue res-card">
+        <div class="res-card-head">
+          <div>
+            <div class="mono-tag text-blue">${t(loc, "hud_solo_badge")} \xB7 ${rate.toFixed(2)}\xD7</div>
+            <h3>${t(loc, "res_solo_perf_title")}</h3>
+          </div>
+        </div>
+        <div class="solo-res-top-row">
+          <div class="solo-grade-emblem" style="color:${gradeCol}">${grade}</div>
+          <div class="solo-res-acc-col">
+            <div class="res-big-score text-blue">${s.chartScore.toFixed(2)}%</div>
+            <div class="solo-res-pb-note">${pbNote}</div>
+          </div>
+        </div>
+        <div class="solo-judge-bars">${judgeBarsHtml}</div>
+        <div class="res-rows">
+          <div><span>${t(loc, "res_row_ex")}</span><strong>${s.exPrecision.toFixed(1)}%</strong></div>
+          <div><span>${t(loc, "hud_solo_combo")}</span><strong>${tStats.maxChartCombo}</strong></div>
+          <div><span>${t(loc, "res_row_mean_err")}</span><strong>${s.meanAbsErrorMs.toFixed(1)} ms</strong></div>
+        </div>
+      </div>
+      <div class="f1-panel f1-reticle f1-volt res-card">
+        <div class="res-card-head">
+          <div>
+            <div class="mono-tag volt-text">TELEMETRY // OD ${(song.overallDifficulty ?? 8).toFixed(1)}</div>
+            <h3>${t(loc, "res_solo_hist_title")}</h3>
+          </div>
+        </div>
+        <figure class="solo-hist-figure">
+          <canvas id="solo-error-histogram" class="solo-hist-canvas" aria-label="${t(loc, "res_solo_hist_title")}"></canvas>
+          <figcaption id="solo-hist-caption" class="solo-hist-caption"></figcaption>
+        </figure>
+        <div id="solo-hist-stats" class="solo-hist-stats"></div>
+        <div id="solo-offset-suggest-slot"></div>
+      </div>
+    `;
+    const histCanvas = document.getElementById("solo-error-histogram");
+    if (histCanvas) {
+      const hist = drawHitErrorHistogram(histCanvas, hitErrors, timing, {
+        early: t(loc, "res_hist_early"),
+        late: t(loc, "res_hist_late"),
+        noData: t(loc, "res_hist_no_data"),
+        meanPrefix: t(loc, "res_hist_mean_prefix")
+      });
+      const meanSignedStr = `${hist.meanMs >= 0 ? "+" : ""}${hist.meanMs.toFixed(1)} ms`;
+      const capEl = document.getElementById("solo-hist-caption");
+      if (capEl) {
+        capEl.textContent = hist.sampleCount === 0 ? t(loc, "res_hist_no_data") : t(loc, "res_hist_caption", {
+          mean: meanSignedStr,
+          ur: hist.unstableRate.toFixed(1),
+          early: hist.earlyPct.toFixed(0),
+          late: hist.latePct.toFixed(0),
+          n: hist.sampleCount
+        });
+      }
+      const statsEl = document.getElementById("solo-hist-stats");
+      if (statsEl) {
+        statsEl.innerHTML = `
+          <div class="solo-hist-stat"><span>${t(loc, "res_hist_stat_mean")}</span><strong>${hist.sampleCount === 0 ? "--" : meanSignedStr}</strong></div>
+          <div class="solo-hist-stat"><span>${t(loc, "res_hist_stat_ur")}</span><strong>${hist.sampleCount === 0 ? "--" : hist.unstableRate.toFixed(1)}</strong></div>
+          <div class="solo-hist-stat"><span>${t(loc, "res_hist_stat_split")}</span><strong>${hist.earlyPct.toFixed(0)}% / ${hist.latePct.toFixed(0)}%</strong></div>
+        `;
+      }
+      const suggestSlot = document.getElementById("solo-offset-suggest-slot");
+      if (suggestSlot) {
+        const curOff = settings.inputOffsetMs;
+        const fmtOff = (v) => `${v >= 0 ? "+" : ""}${v}ms`;
+        if (hist.suggestedOffsetDeltaMs !== null) {
+          const nextOff = Math.max(-300, Math.min(300, curOff + hist.suggestedOffsetDeltaMs));
+          suggestSlot.innerHTML = `
+            <div class="solo-offset-suggest">
+              <button type="button" id="btn-apply-suggested-offset" class="primary-btn">${t(loc, "res_hist_suggest_btn", {
+            cur: fmtOff(curOff),
+            next: fmtOff(nextOff)
+          })}</button>
+              <button type="button" id="btn-solo-open-calib" class="ghost-btn">${t(loc, "res_hist_open_calib")}</button>
+              <span id="solo-offset-status" class="solo-offset-status" role="status" aria-live="polite"></span>
+            </div>
+          `;
+          const applyBtn = document.getElementById("btn-apply-suggested-offset");
+          const statusEl = document.getElementById("solo-offset-status");
+          applyBtn?.addEventListener("click", () => {
+            settings.inputOffsetMs = nextOff;
+            if (clock) clock.userOffsetMs = nextOff;
+            savePrefs(settings);
+            syncCalibrationSummary();
+            calibrationModal?.syncUI();
+            if (applyBtn) applyBtn.disabled = true;
+            if (statusEl) {
+              statusEl.textContent = t(loc, "res_hist_suggest_applied", {
+                next: fmtOff(nextOff)
+              });
+            }
+          });
+          document.getElementById("btn-solo-open-calib")?.addEventListener("click", () => {
+            calibrationModal?.open();
+          });
+        } else {
+          suggestSlot.innerHTML = `
+            <button type="button" id="btn-solo-open-calib" class="ghost-btn">${t(loc, "res_hist_open_calib")}</button>
+          `;
+          document.getElementById("btn-solo-open-calib")?.addEventListener("click", () => {
+            calibrationModal?.open();
+          });
+        }
+      }
+    }
+    if (rematchBtn) rematchBtn.textContent = t(loc, "btn_retry_practice");
+    if (backBtn) backBtn.textContent = t(loc, "btn_back_practice");
+    return;
+  }
+  if (rematchBtn) rematchBtn.textContent = t(loc, "btn_rematch");
+  if (backBtn) backBtn.textContent = t(loc, "btn_back_lobby");
   const yIdx = activeMatchPlayerIndex;
   if (result.winner === yIdx) {
     banner.textContent = t(loc, "res_victory");
@@ -12732,6 +14534,21 @@ function renderResultsBody(result) {
 function showResults(result) {
   stopCurrentMatch();
   lastMatchResult = result;
+  lastMatchMode = activeMatchMode;
+  if (lastMatchMode === "solo") {
+    const songId = activeSong?.id ?? result.telemetry.songId;
+    lastSoloOutcome = recordSoloRun({
+      songId,
+      rate: result.telemetry.playbackRate ?? activePlaybackRate,
+      score: result.scores[0],
+      maxCombo: result.telemetry.players[0].maxChartCombo,
+      isAutoPlay: settings.practiceWatchMode,
+      isReplay: Boolean(replayPlaybackEvents)
+    });
+    renderSongCards();
+  } else {
+    lastSoloOutcome = null;
+  }
   showScreen("results");
   renderResultsBody(result);
   const replayBtn = document.getElementById("btn-watch-replay");
@@ -12833,7 +14650,8 @@ function init() {
   setLocale(settings.locale);
   inputManager = new InputManager({
     onLaneDown: (lane, ts) => {
-      if (!activeEngine || !clock || clock.isPaused() || settings.watchMode) return;
+      const isAuto = activeMatchMode === "solo" ? settings.practiceWatchMode : settings.watchMode;
+      if (!activeEngine || !clock || clock.isPaused() || isAuto) return;
       const popup = activeEngine.handleInputDown(activeMatchPlayerIndex, lane, clock.eventToSongTimeMs(ts));
       if (popup && settings.hitsoundEnabled && synth) {
         playedHitsoundIds.add(popup.id);
@@ -12841,16 +14659,23 @@ function init() {
       }
     },
     onLaneUp: (lane, ts) => {
-      if (!activeEngine || !clock || clock.isPaused() || settings.watchMode) return;
+      const isAuto = activeMatchMode === "solo" ? settings.practiceWatchMode : settings.watchMode;
+      if (!activeEngine || !clock || clock.isPaused() || isAuto) return;
       activeEngine.handleInputUp(activeMatchPlayerIndex, lane, clock.eventToSongTimeMs(ts));
     },
     onFire: (ts) => {
+      if (activeMatchMode === "solo") return;
       if (!activeEngine || !clock || clock.isPaused() || settings.watchMode) return;
       activeEngine.triggerFire(activeMatchPlayerIndex, clock.eventToSongTimeMs(ts));
     },
     onTogglePause: () => togglePause(),
     onToggleDebug: () => {
-      if (settings.devMode) debugPanel?.toggle();
+      if (settings.devMode && activeMatchMode === "battle") debugPanel?.toggle();
+    },
+    onQuickRestart: () => {
+      if (activeMatchMode === "solo" && activeEngine && !replayPlaybackEvents && !clock?.isPaused()) {
+        restartActiveRun(false);
+      }
     }
   }, {
     lanes: settings.keybinds,
@@ -12858,8 +14683,13 @@ function init() {
   });
   inputManager.attach();
   document.getElementById("btn-pause")?.addEventListener("click", () => togglePause());
+  document.getElementById("btn-quick-restart")?.addEventListener("click", () => {
+    if (activeMatchMode === "solo" && !replayPlaybackEvents) {
+      restartActiveRun(false);
+    }
+  });
   document.getElementById("btn-debug")?.addEventListener("click", () => {
-    if (settings.devMode) debugPanel?.toggle();
+    if (settings.devMode && activeMatchMode === "battle") debugPanel?.toggle();
   });
   document.getElementById("btn-hitsound")?.addEventListener("click", () => toggleHitsound());
   document.getElementById("btn-hitfx")?.addEventListener("click", () => {
@@ -12870,7 +14700,7 @@ function init() {
   });
   document.getElementById("btn-quit-match")?.addEventListener("click", () => {
     stopCurrentMatch();
-    showScreen("lobby");
+    showScreen(activeMatchMode === "solo" ? "practice" : "lobby");
   });
   document.getElementById("btn-resume")?.addEventListener("click", () => togglePause());
   document.getElementById("btn-pause-scroll")?.addEventListener("click", () => scrollModal?.open());
@@ -12878,30 +14708,22 @@ function init() {
   document.getElementById("btn-pause-keybinds")?.addEventListener("click", () => keybindsModal?.open());
   document.getElementById("btn-pause-volume")?.addEventListener("click", () => volumeModal?.open());
   document.getElementById("btn-restart")?.addEventListener("click", () => {
-    if (activeSong) {
-      activeMatchBannerMode = {
-        type: "locked",
-        songId: activeSong.id
-      };
-      activeMatchBanner = computeMatchBannerText();
-      launchEngineWithConfig({
-        song: activeSong,
-        seed: hashSeed(Date.now(), activeSong.id),
-        p1PickId: settings.p1SongId,
-        p2PickId: activeSong.id,
-        isReplay: false
-      });
-    }
+    restartActiveRun(false);
   });
   document.getElementById("btn-abort")?.addEventListener("click", () => {
     stopCurrentMatch();
-    showScreen("lobby");
+    showScreen(activeMatchMode === "solo" ? "practice" : "lobby");
   });
   document.getElementById("btn-watch-replay")?.addEventListener("click", () => {
     if (lastReplay) startReplayMatch(lastReplay);
   });
-  document.getElementById("btn-rematch")?.addEventListener("click", () => startNewMatch());
-  document.getElementById("btn-back-lobby")?.addEventListener("click", () => showScreen("lobby"));
+  document.getElementById("btn-rematch")?.addEventListener("click", () => {
+    if (lastMatchMode === "solo") startSoloPractice(true);
+    else startNewMatch();
+  });
+  document.getElementById("btn-back-lobby")?.addEventListener("click", () => {
+    showScreen(lastMatchMode === "solo" ? "practice" : "lobby");
+  });
   const initialHashScreen = screenFromHash(window.location.hash);
   const safeInitial = initialHashScreen && initialHashScreen !== "match" && initialHashScreen !== "results" ? initialHashScreen : "title";
   showScreen(safeInitial, true, false);

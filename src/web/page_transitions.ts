@@ -26,6 +26,7 @@ export type TransitionScreenId =
   | 'menu'
   | 'multiplayer'
   | 'singleplayer'
+  | 'practice'
   | 'lobby'
   | 'settings'
   | 'match'
@@ -55,6 +56,7 @@ const SCREEN_DEPTH: Record<TransitionScreenId, number> = {
   multiplayer: 2,
   singleplayer: 2,
   settings: 2,
+  practice: 3,
   lobby: 3,
   match: 4,
   results: 5,
@@ -65,6 +67,7 @@ const STAGGER_SELECTORS: Record<TransitionScreenId, string> = {
   menu: '.tree-header, .l3-blade',
   multiplayer: '.tree-header, .tree-notice, .l3-runway',
   singleplayer: '.tree-header, .l3-blade',
+  practice: '.tree-header, .practice-grid > .f1-panel',
   lobby: '.tree-header, .lobby-grid > .f1-panel',
   settings: '.tree-header, .settings-nav, .settings-body',
   match: '.match-toolbar, #battle-canvas',
@@ -149,6 +152,7 @@ export function transitionBetweenScreens(
   screenEls: Record<TransitionScreenId, HTMLElement>,
   animate: boolean,
   onMidpointSwap?: () => void,
+  transitionStyle: 'auto' | 'blade' | 'shutter' = 'auto',
 ): void {
   const seq = ++navSeq;
   resetTxOverlays();
@@ -167,7 +171,8 @@ export function transitionBetweenScreens(
   // Always reveal target screen synchronously in layout so Canvas resize & DOM builders measure exact dimensions
   nextEl.classList.remove('hidden');
 
-  const useT4BattleShutter = nextId === 'match';
+  const useT4BattleShutter = transitionStyle === 'shutter' ||
+    (transitionStyle === 'auto' && nextId === 'match');
   const blade = document.getElementById('page-tx-blade');
   const shL = document.getElementById('page-tx-shutter-l');
   const shR = document.getElementById('page-tx-shutter-r');

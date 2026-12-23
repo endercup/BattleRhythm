@@ -1,3 +1,8 @@
+import {
+  computeSoloClearLamp,
+  computeSoloGrade,
+  getSoloGradeColor,
+} from '../core/solo_grade.ts';
 import type {
   AttackPacket,
   BurstTier,
@@ -13,10 +18,12 @@ import {
   drawF1ArmorFrame,
   drawF1SlantedGaugeCells,
   drawFactionStageBackdrop,
+  drawSoloStudioBackdrop,
 } from './atomic_painters.ts';
 import { CombatImpactManager } from './combat_impact.ts';
 import { type HitEffectStyle, HitEffectsManager } from './hit_effects.ts';
 import { type Locale, t } from './i18n.ts';
+import type { SoloScoreRecord } from './solo_scores.ts';
 import {
   DEFAULT_VISUAL_TUNING,
   MASTER_THEME_TOKENS,
@@ -37,6 +44,9 @@ export interface RenderOptions {
   interactiveYou?: boolean;
   keyLabels?: readonly [string, string, string, string];
   fireKeyLabel?: string;
+  soloBestRecord?: SoloScoreRecord | null;
+  quickRestartKeyLabel?: string;
+  isReplay?: boolean;
 }
 
 const C = MASTER_THEME_TOKENS.colors;
@@ -102,6 +112,17 @@ export class BattleRenderer {
     const p0 = snapshot.players[0];
     const p1 = snapshot.players[1];
 
+    if (snapshot.mode === 'solo') {
+      drawSoloStudioBackdrop(this.ctx, this.width, this.height, {
+        gradIntensity: tuning.factionGradIntensity,
+        timeMs: Math.max(0, snapshot.timeMs),
+        topBarH: MASTER_THEME_TOKENS.arenaV3.topBarH,
+        backgroundImage: opts.backgroundImage,
+      });
+      this.renderSoloStudioArena(snapshot, opts, tuning);
+      return;
+    }
+
     // 1. Chrono-Prism Obsidian + Left-Blue (1P) / Right-Red (2P) Asymmetric Edge Backdrop
     drawFactionStageBackdrop(this.ctx, this.width, this.height, {
       playerSide: tuning.playerSide,
@@ -118,6 +139,440 @@ export class BattleRenderer {
     } else {
       this.renderV3ClashArena(snapshot, opts, tuning);
     }
+  }
+
+  // ===========================================================================
+  // SOLO PRACTICE STUDIO ARENA (CENTERED ENLARGED 4K HIGHWAY + TELEMETRY)
+  // ===========================================================================
+  private renderSoloStudioArena(
+    snapshot: MatchSnapshot,
+    opts: RenderOptions,
+    tuning: VisualTuningPrefs,
+  ): void {
+    const ctx = this.ctx;
+    const w = this.width;
+    const h = this.height;
+    const p0 = snapshot.players[0];
+    const rate = snapshot.playbackRate ?? 1.0;
+    const topH = MASTER_THEME_TOKENS.arenaV3.topBarH;
+    const chamfer = resolveChamferMetrics(tuning.chamferPreset);
+
+    // 1. Top Solo Header Bar
+    this.drawSoloTopBar(snapshot, w, topH, rate, opts);
+
+    // 2. Centered Enlarged 4K Highway
+    const playTop = topH + 14;
+    const playH = Math.max(240, h - playTop - 22);
+    const highwayW = Math.min(380, Math.max(240, Math.floor(w * 0.34)));
+    const highwayX = Math.floor((w - highwayW) / 2);
+
+    this.drawHighway(p0, highwayX, playTop, highwayW, playH, snapshot, opts, tuning, {
+      isPrimary: true,
+      isMini: false,
+      factionCol: C.blue1P,
+    });
+
+    // 3. Flanking Tactical Telemetry Panels (shown cleanly when viewport >= 860px)
+    const gap = 20;
+    const outerMargin = 18;
+    const leftAvail = highwayX - gap - outerMargin;
+    const panelW = Math.min(270, leftAvail);
+
+    if (panelW >= 180) {
+      const leftX = highwayX - gap - panelW;
+      const rightX = highwayX + highwayW + gap;
+      this.drawSoloLeftPanel(p0, leftX, playTop, panelW, Math.min(playH, 420), opts, chamfer.panelCutPx);
+      this.drawSoloRightPanel(
+        p0,
+        rightX,
+        playTop,
+        panelW,
+        Math.min(playH, 380),
+        rate,
+        opts,
+        chamfer.panelCutPx,
+      );
+    } else {
+      // Compact live Accuracy + Grade overlay strip for narrow viewports
+      const grade = computeSoloGrade(p0.score);
+      const gradeCol = getSoloGradeColor(grade);
+      ctx.save();
+      ctx.fillStyle = 'rgba(13, 19, 29, 0.84)';
+      ctx.fillRect(highwayX, playTop + 6, highwayW, 28);
+      ctx.font = `900 13px ${FONT_MONO}`;
+      ctx.fillStyle = gradeCol;
+      ctx.textAlign = 'left';
+      ctx.fillText(grade, highwayX + 10, playTop + 24);
+      ctx.fillStyle = C.text;
+      ctx.textAlign = 'right';
+      ctx.fillText(`${p0.score.chartScore.toFixed(2)}%`, highwayX + highwayW - 10, playTop + 24);
+      ctx.restore();
+    }
+
+    // 4. Solo Countdown Overlay (before song start)
+    if (snapshot.timeMs < 0) {
+      this.drawSoloCountdownOverlay(snapshot, highwayX, playTop, highwayW, playH, rate, opts);
+    }
+  }
+
+  private drawSoloTopBar(
+    snapshot: MatchSnapshot,
+    w: number,
+    topH: number,
+    rate: number,
+    opts: RenderOptions,
+  ): void {
+    const ctx = this.ctx;
+    const song = snapshot.song;
+    const effBpm = Math.round(song.bpm * rate * 10) / 10;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(10, 14, 21, 0.94)';
+    ctx.fillRect(0, 0, w, topH);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.32)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, topH);
+    ctx.lineTo(w, topH);
+    ctx.stroke();
+
+    // Left: SOLO PRACTICE pill + Song Title & Star Rating
+    const badgeText = opts.isReplay
+      ? t(opts.locale, 'hud_solo_replay')
+      : snapshot.players[0].isBot
+      ? t(opts.locale, 'hud_solo_autoplay')
+      : t(opts.locale, 'hud_solo_badge');
+    const badgeColor = opts.isReplay || snapshot.players[0].isBot ? C.blue1P : C.volt;
+    ctx.font = `900 10px ${FONT_MONO}`;
+    const badgeW = Math.max(82, ctx.measureText(badgeText).width + 16);
+    ctx.fillStyle = badgeColor;
+    ctx.fillRect(16, 12, badgeW, 18);
+    ctx.fillStyle = C.bg;
+    ctx.textAlign = 'center';
+    ctx.fillText(badgeText, 16 + badgeW / 2, 24.5);
+
+    const titleX = 16 + badgeW + 10;
+    const centerBarW = Math.min(260, Math.max(140, w * 0.24));
+    const maxTitleW = Math.max(80, w / 2 - centerBarW / 2 - titleX - 14);
+    ctx.textAlign = 'left';
+    ctx.font = `800 14px ${FONT_UI}`;
+    ctx.fillStyle = C.text;
+    let displayTitle = song.title;
+    while (displayTitle.length > 6 && ctx.measureText(displayTitle).width > maxTitleW) {
+      displayTitle = `${displayTitle.slice(0, -2)}…`;
+    }
+    ctx.fillText(displayTitle, titleX, 24);
+
+    ctx.font = `700 11px ${FONT_MONO}`;
+    ctx.fillStyle = song.accentColor || C.blue1P;
+    const od = (song.overallDifficulty ?? 8).toFixed(1);
+    ctx.fillText(`★ ${song.starRating.toFixed(2)} ${song.difficulty} · OD ${od}`, 16, 45);
+
+    // Center: Real-time progress bar
+    const progress = Math.max(0, Math.min(1, snapshot.timeMs / Math.max(1, snapshot.durationMs)));
+    const barX = Math.floor((w - centerBarW) / 2);
+    const barY = 16;
+    ctx.fillStyle = 'rgba(26, 35, 51, 0.9)';
+    ctx.fillRect(barX, barY, centerBarW, 7);
+    ctx.fillStyle = C.volt;
+    ctx.fillRect(barX, barY, centerBarW * progress, 7);
+
+    const realElapsedSec = Math.max(0, snapshot.timeMs / rate / 1000);
+    const realTotalSec = Math.max(0, snapshot.durationMs / rate / 1000);
+    const fmt = (sec: number) => {
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    };
+    ctx.font = `700 11px ${FONT_MONO}`;
+    ctx.fillStyle = C.muted;
+    ctx.textAlign = 'center';
+    ctx.fillText(`${fmt(realElapsedSec)} / ${fmt(realTotalSec)}`, w / 2, 43);
+
+    // Right: Speed Rate & Effective BPM pill
+    const rateChanged = Math.abs(rate - 1.0) > 0.005;
+    const rateLabel = `${rate.toFixed(2)}× · ${effBpm} BPM`;
+    ctx.font = `800 12px ${FONT_MONO}`;
+    const pillW = ctx.measureText(rateLabel).width + 20;
+    const pillX = w - 16 - pillW;
+    ctx.fillStyle = rateChanged ? 'rgba(212, 255, 51, 0.16)' : 'rgba(56, 189, 248, 0.12)';
+    ctx.fillRect(pillX, 14, pillW, 28);
+    ctx.strokeStyle = rateChanged ? C.volt : 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(pillX, 14, pillW, 28);
+    ctx.fillStyle = rateChanged ? C.volt : C.blue1P;
+    ctx.textAlign = 'center';
+    ctx.fillText(rateLabel, pillX + pillW / 2, 32);
+
+    ctx.restore();
+  }
+
+  private drawSoloLeftPanel(
+    p: PlayerStateSnapshot,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    opts: RenderOptions,
+    cutPx: number,
+  ): void {
+    const ctx = this.ctx;
+    const s = p.score;
+    const grade = computeSoloGrade(s);
+    const lamp = computeSoloClearLamp(s);
+    const gradeCol = getSoloGradeColor(grade);
+
+    drawF1ArmorFrame(ctx, x, y, w, h, {
+      fill: 'rgba(13, 19, 29, 0.88)',
+      border: 'rgba(56, 189, 248, 0.42)',
+      accent: C.blue1P,
+      cutPx,
+      lineWidth: 1.4,
+      reticles: true,
+    });
+
+    ctx.save();
+    const pad = 16;
+    // Header label
+    ctx.font = `800 10px ${FONT_MONO}`;
+    ctx.fillStyle = C.muted;
+    ctx.textAlign = 'left';
+    ctx.fillText(t(opts.locale, 'hud_solo_accuracy'), x + pad, y + 26);
+
+    // Big Accuracy + Grade emblem
+    ctx.font = `900 28px ${FONT_MONO}`;
+    ctx.fillStyle = C.text;
+    ctx.fillText(`${s.chartScore.toFixed(2)}%`, x + pad, y + 58);
+
+    ctx.font = `900 36px ${FONT_MONO}`;
+    ctx.fillStyle = gradeCol;
+    ctx.textAlign = 'right';
+    ctx.fillText(grade, x + w - pad, y + 58);
+
+    // Clear Lamp pill + Combo / Max Combo
+    const lampColor = lamp === 'AP' ? C.volt : lamp === 'FC' ? C.blue1P : C.muted;
+    const lampText = t(opts.locale, `res_lamp_${lamp}` as const);
+    ctx.font = `800 10px ${FONT_MONO}`;
+    ctx.fillStyle = lampColor;
+    ctx.textAlign = 'left';
+    ctx.fillText(lampText, x + pad, y + 78);
+
+    ctx.fillStyle = C.muted;
+    ctx.textAlign = 'right';
+    ctx.fillText(
+      `${t(opts.locale, 'hud_solo_combo')}: ${p.chartCombo} / ${p.telemetry.maxChartCombo}`,
+      x + w - pad,
+      y + 78,
+    );
+
+    // Divider
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + pad, y + 92);
+    ctx.lineTo(x + w - pad, y + 92);
+    ctx.stroke();
+
+    // 6-tier Judgement breakdown rows
+    const pureCount = s.originalPurePerfect;
+    const perfCount = Math.max(0, s.originalPerfect - s.originalPurePerfect);
+    const totalJudged = Math.max(1, s.originalJudged);
+    const rows: Array<{ label: string; count: number; color: string }> = [
+      { label: 'PURE PERFECT', count: pureCount, color: '#38bdf8' },
+      { label: 'PERFECT', count: perfCount, color: '#fbbf24' },
+      { label: 'GREAT', count: s.originalGreat, color: '#4ade80' },
+      { label: 'GOOD', count: s.originalGood, color: '#60a5fa' },
+      { label: 'BAD', count: s.originalMeh, color: '#c084fc' },
+      { label: 'MISS', count: s.originalMiss, color: '#ff3355' },
+    ];
+
+    const rowStartY = y + 112;
+    const rowStep = Math.min(48, Math.floor((h - 126) / rows.length));
+    const innerW = w - pad * 2;
+
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const ry = rowStartY + i * rowStep;
+      ctx.font = `800 10px ${FONT_MONO}`;
+      ctx.fillStyle = r.color;
+      ctx.textAlign = 'left';
+      ctx.fillText(r.label, x + pad, ry);
+
+      ctx.font = `800 13px ${FONT_MONO}`;
+      ctx.fillStyle = C.text;
+      ctx.textAlign = 'right';
+      ctx.fillText(String(r.count), x + w - pad, ry);
+
+      // Proportional micro bar
+      const barY = ry + 7;
+      ctx.fillStyle = 'rgba(11, 16, 24, 0.9)';
+      ctx.fillRect(x + pad, barY, innerW, 5);
+      if (r.count > 0) {
+        ctx.fillStyle = r.color;
+        ctx.fillRect(x + pad, barY, Math.max(3, innerW * (r.count / totalJudged)), 5);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private drawSoloRightPanel(
+    p: PlayerStateSnapshot,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    rate: number,
+    opts: RenderOptions,
+    cutPx: number,
+  ): void {
+    const ctx = this.ctx;
+    const s = p.score;
+    const pb = opts.soloBestRecord ?? null;
+
+    drawF1ArmorFrame(ctx, x, y, w, h, {
+      fill: 'rgba(13, 19, 29, 0.88)',
+      border: 'rgba(212, 255, 51, 0.34)',
+      accent: C.volt,
+      cutPx,
+      lineWidth: 1.4,
+      reticles: true,
+    });
+
+    ctx.save();
+    const pad = 16;
+    const innerW = w - pad * 2;
+
+    // 1. Personal Best block
+    ctx.font = `800 10px ${FONT_MONO}`;
+    ctx.fillStyle = C.volt;
+    ctx.textAlign = 'left';
+    ctx.fillText(t(opts.locale, 'hud_solo_pb'), x + pad, y + 26);
+
+    ctx.fillStyle = 'rgba(11, 16, 24, 0.86)';
+    ctx.fillRect(x + pad, y + 36, innerW, 58);
+
+    if (pb) {
+      const pbCol = getSoloGradeColor(pb.grade);
+      ctx.font = `900 24px ${FONT_MONO}`;
+      ctx.fillStyle = pbCol;
+      ctx.textAlign = 'left';
+      ctx.fillText(pb.grade, x + pad + 10, y + 68);
+
+      ctx.font = `800 16px ${FONT_MONO}`;
+      ctx.fillStyle = C.text;
+      ctx.textAlign = 'right';
+      ctx.fillText(`${pb.accuracy.toFixed(2)}%`, x + w - pad - 10, y + 60);
+
+      const delta = s.chartScore - pb.accuracy;
+      const deltaStr = `${delta >= 0 ? '+' : ''}${delta.toFixed(2)}%`;
+      ctx.font = `700 11px ${FONT_MONO}`;
+      ctx.fillStyle = delta >= 0 ? '#4ade80' : '#ff3355';
+      ctx.fillText(`${deltaStr} · ${pb.clearLamp}`, x + w - pad - 10, y + 81);
+    } else {
+      ctx.font = `800 13px ${FONT_MONO}`;
+      ctx.fillStyle = C.muted;
+      ctx.textAlign = 'center';
+      ctx.fillText(t(opts.locale, 'hud_solo_first_run'), x + w / 2, y + 70);
+    }
+
+    // 2. Live Timing Telemetry rows
+    const sign = s.meanSignedErrorMs >= 0 ? '+' : '';
+    const effNps = (p.localOriginalNPS * rate).toFixed(1);
+    const stats: Array<{ label: string; value: string; color: string }> = [
+      { label: t(opts.locale, 'hud_solo_ex'), value: `${s.exPrecision.toFixed(1)}%`, color: C.blue1P },
+      {
+        label: t(opts.locale, 'hud_solo_mean'),
+        value: s.originalJudged === 0 ? '-- ms' : `${sign}${s.meanSignedErrorMs.toFixed(1)} ms`,
+        color: C.text,
+      },
+      {
+        label: t(opts.locale, 'hud_solo_ur'),
+        value: s.originalJudged === 0 ? '--' : s.unstableRate.toFixed(1),
+        color: C.volt,
+      },
+      { label: t(opts.locale, 'hud_solo_nps'), value: `${effNps} NPS`, color: C.text },
+    ];
+
+    let curY = y + 114;
+    for (const st of stats) {
+      ctx.fillStyle = 'rgba(11, 16, 24, 0.72)';
+      ctx.fillRect(x + pad, curY, innerW, 34);
+      ctx.font = `700 10px ${FONT_MONO}`;
+      ctx.fillStyle = C.muted;
+      ctx.textAlign = 'left';
+      ctx.fillText(st.label, x + pad + 10, curY + 21);
+
+      ctx.font = `800 13px ${FONT_MONO}`;
+      ctx.fillStyle = st.color;
+      ctx.textAlign = 'right';
+      ctx.fillText(st.value, x + w - pad - 10, curY + 21);
+      curY += 42;
+    }
+
+    // 3. Controls reminder footer
+    if (curY + 46 <= y + h) {
+      ctx.font = `800 10px ${FONT_MONO}`;
+      ctx.fillStyle = C.muted;
+      ctx.textAlign = 'left';
+      ctx.fillText(t(opts.locale, 'hud_solo_controls'), x + pad, curY + 12);
+
+      const lanes = (opts.keyLabels ?? ['D', 'F', 'J', 'K']).join(' · ');
+      const restartKey = opts.quickRestartKeyLabel ?? '~';
+      ctx.font = `700 11px ${FONT_MONO}`;
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText(`4K: ${lanes}`, x + pad, curY + 30);
+      ctx.fillText(`RESTART: ${restartKey}   ·   PAUSE: ESC`, x + pad, curY + 47);
+    }
+
+    ctx.restore();
+  }
+
+  private drawSoloCountdownOverlay(
+    snapshot: MatchSnapshot,
+    highwayX: number,
+    playTop: number,
+    highwayW: number,
+    playH: number,
+    rate: number,
+    opts: RenderOptions,
+  ): void {
+    const ctx = this.ctx;
+    const realRemSec = Math.ceil(Math.abs(snapshot.timeMs / rate) / 1000);
+    const effBpm = Math.round(snapshot.song.bpm * rate * 10) / 10;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(8, 11, 15, 0.62)';
+    ctx.fillRect(highwayX, playTop, highwayW, playH);
+    ctx.textAlign = 'center';
+    ctx.font = `800 16px ${FONT_UI}`;
+    ctx.fillStyle = C.text;
+    ctx.fillText(
+      `${snapshot.song.title} — ${effBpm} BPM`,
+      highwayX + highwayW / 2,
+      playTop + playH * 0.28,
+    );
+    ctx.font = `700 11px ${FONT_MONO}`;
+    ctx.fillStyle = C.volt;
+    ctx.fillText(
+      `${t(opts.locale, 'hud_solo_badge')} · ${rate.toFixed(2)}×`,
+      highwayX + highwayW / 2,
+      playTop + playH * 0.34,
+    );
+    ctx.font = `900 58px ${FONT_MONO}`;
+    ctx.fillStyle = C.blue1P;
+    ctx.fillText(realRemSec > 0 ? String(realRemSec) : 'GO!', highwayX + highwayW / 2, playTop + playH * 0.48);
+    ctx.font = `700 12px ${FONT_MONO}`;
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillText(
+      t(opts.locale, 'hud_solo_countdown_hint', {
+        lanes: (opts.keyLabels ?? ['D', 'F', 'J', 'K']).join('  '),
+        restart: opts.quickRestartKeyLabel ?? '~',
+      }),
+      highwayX + highwayW / 2,
+      playTop + playH * 0.56,
+    );
+    ctx.restore();
   }
 
   // ===========================================================================
@@ -796,9 +1251,10 @@ export class BattleRenderer {
   ): void {
     const ctx = this.ctx;
     const laneW = w / 4;
+    const rate = snapshot.playbackRate ?? 1;
     const judgeY = opts.upscroll ? y + Math.round(h * 0.16) : y + Math.round(h * 0.84);
     const travelDist = opts.upscroll ? y + h - judgeY : judgeY - y;
-    const pxPerMs = travelDist / opts.scrollApproachMs;
+    const pxPerMs = travelDist / (opts.scrollApproachMs * rate);
 
     const timeToY = (tMs: number) => {
       const dt = tMs - snapshot.timeMs;
@@ -862,8 +1318,8 @@ export class BattleRenderer {
     }
 
     // Multi-BPM Beat & Bar grid lines
-    const minVisibleMs = snapshot.timeMs - 200;
-    const maxVisibleMs = snapshot.timeMs + opts.scrollApproachMs + 200;
+    const minVisibleMs = snapshot.timeMs - 200 * rate;
+    const maxVisibleMs = snapshot.timeMs + (opts.scrollApproachMs + 200) * rate;
     if (snapshot.beatTimesMs && snapshot.beatTimesMs.length > 0) {
       const beats = snapshot.beatTimesMs;
       const bars = new Set(snapshot.barTimesMs ?? []);
@@ -945,8 +1401,8 @@ export class BattleRenderer {
     }
 
     // Judgement Popup + Combo
-    if (p.lastPopup && snapshot.timeMs - p.lastPopup.timeMs < 580) {
-      const age = snapshot.timeMs - p.lastPopup.timeMs;
+    if (p.lastPopup && (snapshot.timeMs - p.lastPopup.timeMs) / rate < 580) {
+      const age = Math.max(0, (snapshot.timeMs - p.lastPopup.timeMs) / rate);
       const alpha = Math.max(0, 1 - age / 580);
       const meta = JUDGEMENT_LABELS[p.lastPopup.judgement];
       const textColor = p.lastPopup.source === 'junk' && p.lastPopup.judgement !== 'miss'

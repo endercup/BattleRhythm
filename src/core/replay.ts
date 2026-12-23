@@ -11,6 +11,8 @@ export function runReplay(replay: ReplayData, stepMs = 10): MatchResult {
   const engine = new MatchEngine({
     song,
     matchSeed: replay.matchSeed,
+    mode: replay.mode ?? 'battle',
+    playbackRate: replay.playbackRate ?? 1.0,
     p1: { label: 'Player 1' },
     p2: { label: 'Player 2' },
     p1PickId: replay.p1PickId,

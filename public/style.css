@@ -2204,6 +2204,348 @@ dialog::backdrop {
   }
 }
 
+.l3-blade-blue {
+  background: linear-gradient(155deg, rgba(14, 165, 233, 0.2), rgba(19, 26, 38, 0.96) 56%);
+  box-shadow: inset 0 0 0 1.5px rgba(56, 189, 248, 0.45);
+}
+
+.l3-blade-blue:hover:not(:disabled),
+.l3-blade-blue:focus-visible:not(:disabled) {
+  box-shadow: inset 0 0 0 2px var(--br-blue);
+}
+
+.badge-blue {
+  background: var(--br-blue);
+  color: #04131f;
+}
+
+.song-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.song-pb-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid currentColor;
+  background: rgba(8, 11, 15, 0.72);
+  font-family: var(--br-font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.song-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  min-height: 24px;
+  padding: 2px 7px;
+  border: 0;
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--br-blue);
+  font-family: var(--br-font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.song-preview-btn:hover,
+.song-preview-btn:focus-visible {
+  background: rgba(56, 189, 248, 0.28);
+  color: var(--br-text);
+}
+
+.song-preview-btn.is-playing {
+  background: var(--br-volt);
+  color: var(--br-volt-ink);
+}
+
+/* ============================================================================
+   [1.2.1] PRACTICE / SOLO STUDIO & SOLO RESULTS
+   ============================================================================ */
+.practice-pb-card {
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  background: var(--br-well);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.practice-pb-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.practice-pb-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.practice-pb-grade {
+  font-family: var(--br-font-mono);
+  font-size: 1.75rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.practice-pb-acc {
+  font-family: var(--br-font-mono);
+  font-size: 1.35rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--br-text);
+}
+
+.practice-pb-meta {
+  font-family: var(--br-font-mono);
+  font-size: 11px;
+  color: var(--br-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.practice-pb-empty {
+  font-size: 12px;
+  color: var(--br-muted);
+  line-height: 1.45;
+}
+
+.practice-rate-fieldset {
+  border: 0;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  background: var(--br-well);
+}
+
+.practice-rate-fieldset legend {
+  padding: 0;
+  margin-bottom: 8px;
+}
+
+.practice-rate-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.practice-rate-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.practice-rate-meta {
+  min-width: auto;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.practice-rate-chips {
+  display: flex;
+  flex-wrap: wrap;
+  flex-wrap: balance;
+  gap: 6px;
+}
+
+.practice-rate-chips .scroll-chip-btn {
+  min-height: 32px;
+  padding: 5px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.practice-hint {
+  margin: 0 0 14px;
+  font-family: var(--br-font-mono);
+  font-size: 11px;
+  color: var(--br-muted);
+}
+
+.solo-res-hero-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.solo-new-best-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  background: var(--br-volt);
+  color: var(--br-volt-ink);
+  font-family: var(--br-font-mono);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.solo-lamp-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--br-blue);
+  font-family: var(--br-font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.solo-lamp-pill.lamp-AP {
+  background: rgba(212, 255, 51, 0.18);
+  color: var(--br-volt);
+}
+
+.solo-lamp-pill.lamp-CLEAR {
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--br-muted);
+}
+
+.solo-res-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  background: var(--br-well);
+}
+
+.solo-grade-emblem {
+  font-family: var(--br-font-mono);
+  font-size: 3.2rem;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+.solo-res-acc-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.solo-res-pb-note {
+  font-family: var(--br-font-mono);
+  font-size: 11px;
+  color: var(--br-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.solo-judge-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.solo-judge-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px;
+  background: var(--br-well);
+}
+
+.solo-judge-row-head {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--br-font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.solo-judge-track {
+  height: 5px;
+  width: 100%;
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.solo-judge-fill {
+  height: 100%;
+}
+
+.solo-hist-figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.solo-hist-canvas {
+  display: block;
+  width: 100%;
+  height: 184px;
+  background: #090d14;
+}
+
+.solo-hist-caption {
+  font-family: var(--br-font-mono);
+  font-size: 11px;
+  color: var(--br-muted);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.solo-hist-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.solo-hist-stat {
+  padding: 8px 10px;
+  background: var(--br-well);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.solo-hist-stat span {
+  font-size: 11px;
+  color: var(--br-muted);
+}
+
+.solo-hist-stat strong {
+  font-family: var(--br-font-mono);
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.solo-offset-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: rgba(212, 255, 51, 0.08);
+}
+
+.solo-offset-status {
+  font-family: var(--br-font-mono);
+  font-size: 11px;
+  color: var(--br-volt);
+}
+
 /* ============================================================================
    RESPONSIVE & REDUCED MOTION
    ============================================================================ */
@@ -2229,10 +2571,12 @@ dialog::backdrop {
   }
 
   .lobby-grid,
+  .practice-grid,
   .settings-layout,
   .res-grid,
   .calib-body,
-  .form-grid {
+  .form-grid,
+  .solo-hist-stats {
     grid-template-columns: 1fr;
   }
 }

@@ -77,11 +77,15 @@ export class JudgementEngine {
   private recentPopups: JudgementPopup[] = [];
   private popupSeq = 0;
 
+  private readonly playbackRate: number;
+
   constructor(
     initialNotes: readonly Note[],
     private readonly config: BalanceConfig,
     private readonly callbacks: JudgementCallbacks = {},
+    playbackRate = 1.0,
   ) {
+    this.playbackRate = Math.max(0.5, Math.min(2.0, Number.isFinite(playbackRate) ? playbackRate : 1.0));
     this.addNotes(initialNotes);
   }
 
@@ -170,7 +174,7 @@ export class JudgementEngine {
     }
     if (!candidate) return null;
 
-    const delta = timeMs - candidate.note.timeMs; // negative = early, positive = late
+    const delta = (timeMs - candidate.note.timeMs) / this.playbackRate; // negative = early, positive = late (real ms)
     const tier = classifyOsuTapHit(delta, w);
     if (tier === 'ignore') {
       // Too early; ignore ghost press
@@ -199,7 +203,7 @@ export class JudgementEngine {
     if (!activeHold || !activeHold.isHolding) return;
 
     const endMs = activeHold.note.endMs ?? activeHold.note.timeMs;
-    const tailDelta = timeMs - endMs;
+    const tailDelta = (timeMs - endMs) / this.playbackRate;
     const tailTier = classifyOsuHoldTail(tailDelta, this.config.timing);
     if (tailTier !== 'miss') {
       this.completeHold(activeHold, timeMs, tailTier, tailDelta);
@@ -218,8 +222,13 @@ export class JudgementEngine {
     // 1. Overhold expiry past 1.5x 50 window -> Hold Break (Miss)
     for (let lane = 0; lane < 4; lane++) {
       const hold = this.activeHoldsByLane[lane];
-      if (hold && hold.isHolding && hold.note.endMs !== null && timeMs > hold.note.endMs + tw.mehMs) {
-        this.breakHold(hold, timeMs, timeMs - hold.note.endMs);
+      if (
+        hold &&
+        hold.isHolding &&
+        hold.note.endMs !== null &&
+        (timeMs - hold.note.endMs) / this.playbackRate > tw.mehMs
+      ) {
+        this.breakHold(hold, timeMs, (timeMs - hold.note.endMs) / this.playbackRate);
       }
     }
 
@@ -228,7 +237,7 @@ export class JudgementEngine {
       const queue = this.laneQueues[lane];
       for (const st of queue) {
         if (st.judged) continue;
-        if (timeMs > st.note.timeMs + w.mehMs) {
+        if ((timeMs - st.note.timeMs) / this.playbackRate > w.mehMs) {
           this.applyNoteJudgement(st, 'miss', null, timeMs);
           if (st.note.kind === 'hold') {
             this.resolveMissedHoldTail(st);

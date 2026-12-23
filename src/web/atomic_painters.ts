@@ -472,3 +472,85 @@ export function drawFactionStageBackdrop(
 export function getCutPxForTuning(tuning: VisualTuningPrefs): number {
   return resolveChamferMetrics(tuning.chamferPreset).panelCutPx;
 }
+
+/**
+ * Renders the calm, high-contrast Chrono-Prism Solo Studio backdrop (no rival red tension),
+ * pairing obsidian depth and dimmed .osz artwork with symmetric Tactical Blue & Volt edge accents.
+ */
+export function drawSoloStudioBackdrop(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  opts: {
+    gradIntensity: number;
+    timeMs: number;
+    topBarH: number;
+    backgroundImage?: HTMLImageElement | null;
+  },
+): void {
+  const scale = opts.gradIntensity / 100;
+  const pulse = 0.5 + 0.5 * Math.sin(opts.timeMs * 0.0032);
+
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(0, 0, w, h);
+
+  if (
+    opts.backgroundImage &&
+    opts.backgroundImage.complete &&
+    opts.backgroundImage.naturalWidth > 0
+  ) {
+    const iw = opts.backgroundImage.naturalWidth;
+    const ih = opts.backgroundImage.naturalHeight;
+    const imgScale = Math.max(w / iw, h / ih);
+    const dw = iw * imgScale;
+    const dh = ih * imgScale;
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    ctx.drawImage(opts.backgroundImage, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    ctx.restore();
+    ctx.fillStyle = 'rgba(8, 11, 15, 0.72)';
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // Subtle centered Prism Cyan/Volt aura behind the centered 4K lane
+  const ctr = ctx.createRadialGradient(w / 2, h * 0.5, 24, w / 2, h * 0.5, Math.max(w * 0.34, 280));
+  ctr.addColorStop(0, `rgba(${C.blue1PLightRgb}, ${(0.11 + 0.025 * pulse) * Math.min(1.3, scale || 0.6)})`);
+  ctr.addColorStop(0.55, 'rgba(212, 255, 51, 0.028)');
+  ctr.addColorStop(1, 'rgba(8, 11, 15, 0)');
+  ctx.fillStyle = ctr;
+  ctx.fillRect(0, 0, w, h);
+
+  if (scale > 0.01) {
+    const edgeAlpha = Math.min(0.32, 0.18 * scale);
+    const span = w * 0.28;
+    const lg = ctx.createLinearGradient(0, 0, span, 0);
+    lg.addColorStop(0, `rgba(${C.blue1PRgb}, ${edgeAlpha})`);
+    lg.addColorStop(1, `rgba(${C.blue1PRgb}, 0)`);
+    ctx.fillStyle = lg;
+    ctx.fillRect(0, 0, span, h);
+
+    const rg = ctx.createLinearGradient(w, 0, w - span, 0);
+    rg.addColorStop(0, `rgba(${C.blue1PRgb}, ${edgeAlpha})`);
+    rg.addColorStop(1, `rgba(${C.blue1PRgb}, 0)`);
+    ctx.fillStyle = rg;
+    ctx.fillRect(w - span, 0, span, h);
+  }
+
+  // Symmetric 3px studio beacon rails + corner brackets
+  ctx.save();
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.65)';
+  ctx.fillRect(0, opts.topBarH, 3, Math.max(0, h - opts.topBarH));
+  ctx.fillRect(w - 3, opts.topBarH, 3, Math.max(0, h - opts.topBarH));
+
+  ctx.strokeStyle = C.volt;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(10, opts.topBarH + 18);
+  ctx.lineTo(10, opts.topBarH + 8);
+  ctx.lineTo(24, opts.topBarH + 8);
+  ctx.moveTo(w - 10, opts.topBarH + 18);
+  ctx.lineTo(w - 10, opts.topBarH + 8);
+  ctx.lineTo(w - 24, opts.topBarH + 8);
+  ctx.stroke();
+  ctx.restore();
+}

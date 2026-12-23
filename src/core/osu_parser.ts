@@ -82,6 +82,7 @@ export function parseOsuFile(
   let overallDifficulty = 5; // osu! default OverallDifficulty when omitted
   let audioFileName = '';
   let audioLeadInMs = 0;
+  let previewTimeMs: number | undefined;
   let title = '';
   let titleUnicode = '';
   let artist = '';
@@ -109,7 +110,12 @@ export function parseOsuFile(
       const [k, v] = kv;
       if (k === 'AudioFilename') audioFileName = v;
       else if (k === 'AudioLeadIn') audioLeadInMs = Math.max(0, Number(v) || 0);
-      else if (k === 'Mode') mode = Math.round(Number(v) || 0);
+      else if (k === 'PreviewTime') {
+        const parsedPreview = Number(v);
+        if (Number.isFinite(parsedPreview) && parsedPreview >= 0) {
+          previewTimeMs = Math.round(parsedPreview);
+        }
+      } else if (k === 'Mode') mode = Math.round(Number(v) || 0);
     } else if (section === 'Metadata') {
       const kv = splitKeyValue(line);
       if (!kv) continue;
@@ -370,6 +376,7 @@ export function parseOsuFile(
     versionName,
     creator,
     audioLeadInMs,
+    previewTimeMs,
     audioFileName,
     backgroundFileName,
     timingSections: timingSections.length > 0

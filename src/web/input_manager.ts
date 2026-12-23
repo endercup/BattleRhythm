@@ -11,6 +11,7 @@ export interface InputCallbacks {
   onFire: (eventTimeStamp: number) => void;
   onTogglePause: () => void;
   onToggleDebug: () => void;
+  onQuickRestart?: () => void;
 }
 
 /**
@@ -98,6 +99,17 @@ export class InputManager {
     if (e.code === this.fireKeyCode) {
       e.preventDefault();
       this.callbacks.onFire(e.timeStamp);
+      return;
+    }
+
+    if (
+      e.code === 'Backquote' &&
+      this.callbacks.onQuickRestart &&
+      this.keyToLane[e.code] === undefined &&
+      this.fireKeyCode !== e.code
+    ) {
+      e.preventDefault();
+      this.callbacks.onQuickRestart();
     }
   };
 

@@ -8,6 +8,9 @@ export type CombatJudgement = 'perfect' | 'great' | 'good' | 'miss';
 
 export type FireMode = 'manual' | 'auto_phrase' | 'hybrid';
 export type ScoringMode = 'leak_penalty' | 'pure_pressure' | 'junk_bonus';
+export type MatchMode = 'battle' | 'solo';
+export type SoloGrade = 'SS' | 'S' | 'A' | 'B' | 'C' | 'D';
+export type SoloClearLamp = 'AP' | 'FC' | 'CLEAR';
 export type BurstTier = 'skirmish' | 'assault' | 'overdrive';
 export type SongDifficulty = 'Easy' | 'Normal' | 'Hard' | 'Insane' | 'Expert' | 'Expert+';
 
@@ -111,6 +114,7 @@ export interface SongDefinition {
   versionName?: string;
   creator?: string;
   audioLeadInMs?: number;
+  previewTimeMs?: number;
   audioFileName?: string;
   backgroundFileName?: string;
   backgroundDataUrl?: string;
@@ -223,6 +227,9 @@ export interface ScoreBreakdown {
   junkBonusPct: number;     // bonus % under junk_bonus
   matchScore: number;       // 0..100+
   meanAbsErrorMs: number;
+  meanSignedErrorMs: number;
+  stdDevErrorMs: number;
+  unstableRate: number;
 }
 
 export interface PlayerTelemetry {
@@ -274,6 +281,8 @@ export interface PlayerStateSnapshot {
 export interface MatchTelemetry {
   songId: string;
   durationMs: number;
+  mode?: MatchMode;
+  playbackRate?: number;
   scoringMode: ScoringMode;
   fireMode: FireMode;
   auditViolations: number;
@@ -286,11 +295,14 @@ export interface MatchResult {
   winReason: 'match_score' | 'ex_precision' | 'attack_sent' | 'timing_error' | 'draw';
   scores: [ScoreBreakdown, ScoreBreakdown];
   telemetry: MatchTelemetry;
+  hitErrors?: [number[], number[]];
 }
 
 export interface MatchSnapshot {
   timeMs: number;
   durationMs: number;
+  mode?: MatchMode;
+  playbackRate?: number;
   song: SongDefinition;
   attackCutoffMs: number;
   attacksLocked: boolean;
@@ -312,6 +324,8 @@ export interface ReplayInputEvent {
 
 export interface ReplayData {
   version: 1;
+  mode?: MatchMode;
+  playbackRate?: number;
   matchSeed: number;
   songId: string;
   p1PickId: string;
